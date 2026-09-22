@@ -1,0 +1,33 @@
+from datetime import datetime
+
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.app.db.base import Base
+
+
+class ProductionBatch(Base):
+    __tablename__ = "production_batches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    daily_menu_id: Mapped[int] = mapped_column(ForeignKey("daily_menus.id"), nullable=False, index=True)
+    dish_id: Mapped[int] = mapped_column(ForeignKey("dishes.id"), nullable=False, index=True)
+    planned_quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    actual_quantity: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    status: Mapped[str] = mapped_column(String(50), default="planned", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+    yield_entry: Mapped["YieldEntry"] = relationship(back_populates="production_batch")
+    consumptions: Mapped[list["StockConsumption"]] = relationship(back_populates="production_batch")
+
+
+class StockConsumption(Base):
+    __tablename__ = "stock_consumptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    production_batch_id: Mapped[int] = mapped_column(ForeignKey("production_batches.id"), nullable=False, index=True)
+    ingredient_id: Mapped[int] = mapped_column(ForeignKey("ingredients.id"), nullable=False, index=True)
+    quantity_allocated: Mapped[float] = mapped_column(Float, nullable=False)
+    quantity_used: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+
+    production_batch: Mapped[ProductionBatch] = relationship(back_populates="consumptions")

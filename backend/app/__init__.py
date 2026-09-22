@@ -1,0 +1,1 @@
+"""Cloud kitchen application package."""
