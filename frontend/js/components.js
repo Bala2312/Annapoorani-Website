@@ -1,15 +1,102 @@
-window.ComponentHelpers = {
+window.ui = {
   showToast(message, variant = 'info') {
     const toast = document.createElement('div');
-    toast.className = `alert alert-${variant} mt-3 mb-0`;
+    toast.className = `toast-notification toast-${variant}`;
     toast.textContent = message;
-    const container = document.querySelector('#toastContainer') || document.body;
-    container.appendChild(toast);
-    window.setTimeout(() => toast.remove(), 2600);
+    toast.style.cssText = `
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      padding: 16px 24px;
+      background: ${variant === 'success' ? '#2e7a5d' : variant === 'error' ? '#b64d3b' : '#173f34'};
+      color: white;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      z-index: 9999;
+      animation: slideIn 0.3s ease;
+      max-width: 400px;
+      font-size: 14px;
+    `;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+      toast.style.animation = 'slideOut 0.3s ease';
+      setTimeout(() => toast.remove(), 300);
+    }, 3000);
   },
-  renderStatus(target, message, variant = 'info') {
-    if (!target) return;
-    target.textContent = message;
-    target.className = `alert alert-${variant} mt-3`;
+
+  sanitizeUserError(error, fallback = 'An error occurred') {
+    if (!error) return fallback;
+    if (typeof error === 'string') return error;
+    if (error.detail) return error.detail;
+    if (error.message) return error.message;
+    return fallback;
   },
+
+  showLoading(element) {
+    if (!element) return;
+    element.innerHTML = '<div class="loading-state">Loading...</div>';
+  },
+
+  showEmpty(element, message) {
+    if (!element) return;
+    element.innerHTML = `<div class="empty-state">${message}</div>`;
+  }
 };
+
+const style = document.createElement('style');
+style.textContent = `
+  @keyframes slideIn {
+    from { transform: translateX(400px); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+  @keyframes slideOut {
+    from { transform: translateX(0); opacity: 1; }
+    to { transform: translateX(400px); opacity: 0; }
+  }
+  .loading-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: #64716a;
+    font-size: 14px;
+  }
+  .empty-state {
+    text-align: center;
+    padding: 60px 20px;
+    color: #64716a;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .status-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .status-success { background: #2e7a5d; color: white; }
+  .status-danger { background: #b64d3b; color: white; }
+  .status-warning { background: #b7782d; color: white; }
+  .status-info { background: #4a7c9e; color: white; }
+  .status-secondary { background: #64716a; color: white; }
+`;
+document.head.appendChild(style);
+
+document.addEventListener('DOMContentLoaded', () => {
+  const topbarActions = document.querySelector('.topbar-actions');
+  if (!topbarActions || document.getElementById('logoutButton')) return;
+
+  const logoutButton = document.createElement('button');
+  logoutButton.id = 'logoutButton';
+  logoutButton.type = 'button';
+  logoutButton.className = 'btn btn-ghost btn-sm';
+  logoutButton.textContent = 'Logout';
+  logoutButton.setAttribute('aria-label', 'Log out');
+  logoutButton.addEventListener('click', () => {
+    window.api.logoutCurrentUser();
+  });
+
+  topbarActions.appendChild(logoutButton);
+});
+
+window.ComponentHelpers = window.ui;

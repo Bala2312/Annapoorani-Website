@@ -3,11 +3,11 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.db.database import SessionLocal
-from backend.app.main import app
-from backend.app.models.dish import Dish
-from backend.app.models.menu import DailyMenu, DailyMenuItem
-from backend.app.services.menu_service import MenuService
+from app.db.database import SessionLocal
+from app.main import app
+from app.models.dish import Dish
+from app.models.menu import DailyMenu, DailyMenuItem
+from app.services.menu_service import MenuService
 
 
 @pytest.fixture()

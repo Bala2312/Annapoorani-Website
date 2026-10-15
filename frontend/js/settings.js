@@ -2,10 +2,35 @@ document.addEventListener('DOMContentLoaded', () => {
   const form = document.querySelector('#settingsForm');
   const status = document.querySelector('#settingsStatus');
   const roleTable = document.querySelector('#roleSummary');
+  const stockMasterLink = document.querySelector('#stockMasterLink');
 
   const store = JSON.parse(localStorage.getItem('ck_settings') || '{}');
   const reorderInput = document.querySelector('#reorderThreshold');
   const cutoffInput = document.querySelector('#breakfastCutoff');
+
+  // Get current user role from localStorage
+  const getCurrentUserRole = () => {
+    const userJson = localStorage.getItem('ck_user');
+    if (!userJson) return null;
+    try {
+      const user = JSON.parse(userJson);
+      return user.role ? user.role.toLowerCase() : null;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  // Show/hide Stock Master link based on role
+  const updateStockMasterVisibility = () => {
+    if (!stockMasterLink) return;
+    const userRole = getCurrentUserRole();
+    // Only show Stock Master link for admin users
+    if (userRole === 'admin') {
+      stockMasterLink.style.display = '';
+    } else {
+      stockMasterLink.style.display = 'none';
+    }
+  };
 
   const setStatus = (message, variant = 'info') => {
     if (!status) return;
@@ -55,4 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window.ui.showToast('Settings saved', 'success');
     });
   }
+
+  // Initialize Stock Master visibility
+  updateStockMasterVisibility();
 });

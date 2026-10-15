@@ -1,19 +1,34 @@
+# runtime_models/
+*.joblib
+*.pkl
+*.h5
+*.pb
+model_artifacts/
+@'
+# Local secrets and environment configuration
 .env
 .env.*
 !.env.example
 
-__pycache__/
+# Local session and cookie files
+**/cookies.txt
+
+# Local databases and logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Python cache and virtual environments
+**/__pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
 venv/
-node_modules/
 
-.vscode/
-.idea/
+# Local agent settings
+.claude/
 
-*.log
-.DS_Store
-
-*.db
-_debug_combo.py
+# Local debugging screenshot
+/brokenwebpage.png
+'@ | Add-Content -Path .gitignore

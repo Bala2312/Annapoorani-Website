@@ -6,25 +6,26 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from backend.app.api.ai import router as ai_router
-from backend.app.api.auth import router as auth_router
-from backend.app.api.dashboard import router as dashboard_router
-from backend.app.api.inventory import router as inventory_router
-from backend.app.api.sop import router as sop_router
-from backend.app.api.menu import router as menu_router
-from backend.app.api.orders import router as orders_router
-from backend.app.api.production import router as production_router
-from backend.app.api.chef_log import router as chef_log_router
-from backend.app.api.reconciliation import router as reconciliation_router
-from backend.app.api.reports import router as reports_router
-from backend.app.api.notifications import router as notifications_router
-from backend.app.core.config import APP_ENV, CORS_ALLOW_ORIGINS
-from backend.app.db.base import Base
-from backend.app.db.database import engine
-from backend.app.db.session import SessionLocal
-from backend.app.models.dish import Dish
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.menu import DailyMenu, DailyMenuItem
+from app.api.ai import router as ai_router
+from app.api.auth import router as auth_router
+from app.api.dashboard import router as dashboard_router
+from app.api.inventory import router as inventory_router
+from app.api.sop import router as sop_router
+from app.api.menu import router as menu_router
+from app.api.orders import router as orders_router
+from app.api.production import router as production_router
+from app.api.chef_log import router as chef_log_router
+from app.api.reconciliation import router as reconciliation_router
+from app.api.reports import router as reports_router
+from app.api.notifications import router as notifications_router
+from app.api.stock_master import router as stock_master_router
+from app.core.config import APP_ENV, CORS_ALLOW_ORIGINS
+from app.db.base import Base
+from app.db.database import engine
+from app.db.session import SessionLocal
+from app.models.dish import Dish
+from app.models.ingredient import Ingredient
+from app.models.menu import DailyMenu, DailyMenuItem
 
 app = FastAPI(
     title="Cloud Kitchen Inventory & AI Management System",
@@ -105,10 +106,6 @@ def startup_event():
     initialize_database()
     seed_reference_data()
 
-
-initialize_database()
-seed_reference_data()
-
 app.include_router(ai_router, prefix="/api/ai", tags=["ai"])
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(dashboard_router, prefix="/api/dashboard", tags=["dashboard"])
@@ -121,6 +118,7 @@ app.include_router(chef_log_router, prefix="/api/chef-log", tags=["chef_log"])
 app.include_router(reconciliation_router, prefix="/api/reconciliation", tags=["reconciliation"])
 app.include_router(reports_router, prefix="/api/reports", tags=["reports"])
 app.include_router(notifications_router, prefix="/api/notifications", tags=["notifications"])
+app.include_router(stock_master_router, prefix="/api/stock-master", tags=["stock_master"])
 
 
 def _database_status() -> str:
@@ -166,6 +164,10 @@ def api_root():
         ],
     }
 
+
+reference_root = Path(__file__).resolve().parents[2] / "FRONTEND-REFERENCE-SCREEENSHOTS"
+if reference_root.exists():
+    app.mount("/FRONTEND-REFERENCE-SCREEENSHOTS", StaticFiles(directory=str(reference_root)), name="reference_assets")
 
 frontend_root = Path(__file__).resolve().parents[2] / "frontend"
 if frontend_root.exists():

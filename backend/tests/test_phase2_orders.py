@@ -2,20 +2,20 @@ from datetime import date
 
 import pytest
 
-from backend.app.db.base import Base
-from backend.app.db.database import SessionLocal, engine
-from backend.app.models.dish import Dish, DishComponent
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.inventory import InventoryMovement
-from backend.app.models.menu import DailyMenu, DailyMenuItem
-from backend.app.models.order import Order, OrderItem
-from backend.app.models.production import ProductionBatch
-from backend.app.models.recipe import RecipeSOP
-from backend.app.models.role import Role
-from backend.app.models.user import User
-from backend.app.services.order_service import OrderService
-from backend.app.services.production_service import ProductionService
-from backend.app.services.sop_service import SOPService
+from app.db.base import Base
+from app.db.database import SessionLocal, engine
+from app.models.dish import Dish, DishComponent
+from app.models.ingredient import Ingredient
+from app.models.inventory import InventoryMovement
+from app.models.menu import DailyMenu, DailyMenuItem
+from app.models.order import Order, OrderItem
+from app.models.production import ProductionBatch
+from app.models.recipe import RecipeSOP
+from app.models.role import Role
+from app.models.user import User
+from app.services.order_service import OrderService
+from app.services.production_service import ProductionService
+from app.services.sop_service import SOPService
 
 
 @pytest.fixture

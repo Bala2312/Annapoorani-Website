@@ -2,7 +2,7 @@ import json
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.audit import AuditLog
+from app.models.audit import AuditLog
 
 
 class AuditService:
@@ -26,6 +26,8 @@ class AuditService:
             payload=json.dumps(details or {}, default=str),
         )
         db.add(entry)
-        db.commit()
-        db.refresh(entry)
+        # The owning business service commits or rolls back this row together
+        # with its mutation.  Calling flush gives callers an id without making
+        # an orphaned audit entry durable.
+        db.flush()
         return entry

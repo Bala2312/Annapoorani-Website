@@ -6,10 +6,10 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from backend.app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, SECRET_KEY
-from backend.app.core.permissions import require_permission as has_permission
-from backend.app.db.session import get_db
-from backend.app.models.user import User
+from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, SECRET_KEY
+from app.core.permissions import require_permission as has_permission
+from app.db.session import get_db
+from app.models.user import User
 
 security = HTTPBearer(auto_error=False)
 

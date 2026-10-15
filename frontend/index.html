@@ -3,81 +3,172 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Cloud Kitchen Dashboard</title>
+    <title>Sri Annapoorani Veg Delight</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link rel="stylesheet" href="/css/style.css" />
   </head>
   <body>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-      <div class="container-fluid">
-        <a class="navbar-brand" href="/">Cloud Kitchen</a>
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
-          <span class="navbar-toggler-icon"></span>
-        </button>
-        <div class="collapse navbar-collapse" id="mainNav">
-          <ul class="navbar-nav ms-auto">
-            <li class="nav-item"><a class="nav-link" href="/pages/dashboard.html">Dashboard</a></li>
-            <li class="nav-item"><a class="nav-link" href="/pages/sop.html">SOP</a></li>
-            <li class="nav-item"><a class="nav-link" href="/pages/inventory.html">Inventory</a></li>
-            <li class="nav-item"><a class="nav-link" href="/pages/orders.html">Orders</a></li>
-            <li class="nav-item"><a class="nav-link" href="/pages/chef-log.html">Chef Log</a></li>
-            <li class="nav-item"><a class="nav-link" href="/pages/reports.html">Reports</a></li>
-            <li class="nav-item"><a class="nav-link" href="/pages/settings.html">Settings</a></li>
-            <li class="nav-item"><a class="nav-link" href="/pages/login.html">Login</a></li>
-          </ul>
+    <header class="public-header">
+      <div class="container py-3">
+        <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
+          <div class="site-brand">
+            <img src="/logo.jpg" alt="Sri Annapoorani Veg Delight" />
+            <div class="site-brand-text">
+              <strong>Sri Annapoorani Veg Delight</strong>
+              <small>TASTE OF HOME IN EVERY BITE</small>
+            </div>
+          </div>
+
+          <nav class="public-nav" aria-label="Main navigation">
+            <a href="/" class="active">Home</a>
+            <a href="/about.html">About</a>
+            <a href="/menu.html">Menu</a>
+            <a href="/contact.html">Contact</a>
+            <a href="/pages/login.html">Login</a>
+          </nav>
         </div>
       </div>
-    </nav>
+    </header>
 
-    <main class="container py-4">
-      <div class="row g-4">
-        <div class="col-12">
-          <div class="card shadow-sm border-0">
-            <div class="card-body">
-              <h1 class="display-6">Kitchen Operations Overview</h1>
-              <p class="text-muted mb-0">Single-outlet cloud kitchen operational dashboard.</p>
+    <main>
+      <section class="hero-section">
+        <div class="container hero-inner">
+          <div class="row align-items-center g-5">
+            <div class="col-lg-6">
+              <span class="hero-kicker">South Indian vegetarian dining</span>
+              <h1 class="hero-title">TASTE OF HOME IN EVERY BITE</h1>
+              <p class="hero-copy">
+                Crafted from cherished recipes, seasonal ingredients and slow-cooked care — a warm, elegant dining experience for everyday meals and special gatherings.
+              </p>
+              <div class="hero-actions">
+                <a href="/menu.html" class="btn btn-primary">View Menu</a>
+                <a href="/contact.html" class="btn btn-outline-primary">Plan an Event</a>
+              </div>
+            </div>
+            <div class="col-lg-6">
+              <div class="hero-visual">
+                <img src="/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/DOSA.webp" alt="Sri Annapoorani dosa platter" />
+                <div class="hero-badge">
+                  <strong>Freshly prepared</strong><br />
+                  <span>Authentic vegetarian comfort food</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
+      </section>
 
-        <div class="col-md-3">
-          <div class="card stat-card border-0 bg-primary text-white">
-            <div class="card-body">
-              <div class="small">Open Orders</div>
-              <div class="stat-value">42</div>
-            </div>
+      <section class="section-shell">
+        <div class="container">
+          <div class="text-center">
+            <span class="section-kicker">Our promise</span>
+            <h2 class="section-heading">Home-style flavor, refined presentation</h2>
+          </div>
+          <div class="info-grid">
+            <article class="info-card">
+              <div class="icon-wrap">🌿</div>
+              <h3>Fresh ingredients</h3>
+              <p class="muted-copy">Thoughtfully sourced vegetables, grains and pantry essentials prepared with care every day.</p>
+            </article>
+            <article class="info-card">
+              <div class="icon-wrap">⏱️</div>
+              <h3>Timely service</h3>
+              <p class="muted-copy">Daily lunch and meal service with dependable preparation for homes, families and events.</p>
+            </article>
+            <article class="info-card">
+              <div class="icon-wrap">❤️</div>
+              <h3>Made with warmth</h3>
+              <p class="muted-copy">Traditional recipes, subtle seasoning and hospitality inspired by home-cooked comfort.</p>
+            </article>
           </div>
         </div>
+      </section>
 
-        <div class="col-md-3">
-          <div class="card stat-card border-0 bg-success text-white">
-            <div class="card-body">
-              <div class="small">Inventory Health</div>
-              <div class="stat-value">92%</div>
+      <section class="section-shell" style="background: rgba(255,255,255,0.3);">
+        <div class="container">
+          <div class="d-flex justify-content-between align-items-end gap-3 flex-wrap mb-3">
+            <div>
+              <span class="section-kicker">Signature dishes</span>
+              <h2 class="section-heading">Curated favorites</h2>
             </div>
+            <a href="/menu.html" class="btn btn-outline-primary">Explore all</a>
+          </div>
+
+          <div class="food-grid">
+            <article class="food-card">
+              <img src="/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/IDLI.jpg" alt="Idli" />
+              <div class="food-card-body">
+                <div class="category-pill">Breakfast</div>
+                <h3 class="food-card-title">Idli</h3>
+                <p class="food-card-copy">Soft, fluffy rice-lentil cakes served with fresh chutney and sambar.</p>
+              </div>
+            </article>
+            <article class="food-card">
+              <img src="/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/DOSA.webp" alt="Dosa" />
+              <div class="food-card-body">
+                <div class="category-pill">Classic</div>
+                <h3 class="food-card-title">Dosa</h3>
+                <p class="food-card-copy">Golden, crisp South Indian crepes prepared with traditional batter and care.</p>
+              </div>
+            </article>
+            <article class="food-card">
+              <img src="/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/PONGAL.jpg" alt="Pongal" />
+              <div class="food-card-body">
+                <div class="category-pill">Comfort</div>
+                <h3 class="food-card-title">Pongal</h3>
+                <p class="food-card-copy">A wholesome rice-lentil preparation tempered with pepper, cumin and ghee.</p>
+              </div>
+            </article>
+            <article class="food-card">
+              <img src="/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/PAROTTA.jpg" alt="Parotta" />
+              <div class="food-card-body">
+                <div class="category-pill">Flaky</div>
+                <h3 class="food-card-title">Parotta</h3>
+                <p class="food-card-copy">Layered, rich and satisfying — perfectly paired with house-made curries.</p>
+              </div>
+            </article>
           </div>
         </div>
+      </section>
 
-        <div class="col-md-3">
-          <div class="card stat-card border-0 bg-warning text-dark">
-            <div class="card-body">
-              <div class="small">Waste Alerts</div>
-              <div class="stat-value">3</div>
-            </div>
+      <section class="section-shell">
+        <div class="container">
+          <div class="story-layout">
+            <article class="story-card">
+              <span class="section-kicker">Our story</span>
+              <h3>From family recipes to a refined kitchen experience</h3>
+              <p class="muted-copy mb-3">Sri Annapoorani Veg Delight brings the warmth of South Indian vegetarian home cooking to everyday dining, family events and festive occasions.</p>
+              <p class="muted-copy">We focus on thoughtful ingredients, balanced flavors and a memorable guest experience — from the first bite to the final serving.</p>
+            </article>
+            <aside class="callout-panel">
+              <span class="section-kicker" style="color: rgba(255,255,255,0.75);">Events</span>
+              <h3>Weddings, celebrations and catering</h3>
+              <p>Elegant vegetarian meals for homes, weddings, office gatherings and community events, tailored with the warmth of home-style hospitality.</p>
+              <a href="/contact.html" class="btn btn-light mt-3">Request a quote</a>
+            </aside>
           </div>
         </div>
-
-        <div class="col-md-3">
-          <div class="card stat-card border-0 bg-info text-white">
-            <div class="card-body">
-              <div class="small">Forecast Risk</div>
-              <div class="stat-value">Low</div>
-            </div>
-          </div>
-        </div>
-      </div>
+      </section>
     </main>
 
+    <footer class="site-footer">
+      <div class="container">
+        <div class="site-footer-inner">
+          <span>&copy; <span id="year"></span> Sri Annapoorani Veg Delight</span>
+          <div class="footer-links">
+            <a href="/about.html">About</a>
+            <a href="/menu.html">Menu</a>
+            <a href="/contact.html">Contact</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/api.js"></script>
+    <script src="/js/components.js"></script>
+    <script>
+      document.getElementById('year').textContent = new Date().getFullYear();
+    </script>
   </body>
 </html>

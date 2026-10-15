@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from backend.app.models.notification import Notification
+from app.models.notification import Notification
 
 
 class NotificationService:
@@ -31,8 +31,11 @@ class NotificationService:
         return alert
 
     @staticmethod
-    def list_notifications(db: Session):
-        rows = db.query(Notification).order_by(Notification.created_at.desc()).all()
+    def list_notifications(db: Session, user_id: int | None = None):
+        query = db.query(Notification)
+        if user_id is not None:
+            query = query.filter(Notification.user_id.in_([user_id, None]))
+        rows = query.order_by(Notification.created_at.desc()).all()
         return [{
             "id": row.id,
             "category": row.category,

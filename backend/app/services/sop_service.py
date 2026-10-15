@@ -2,9 +2,9 @@ from collections import defaultdict
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.dish import Dish, DishComponent
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.recipe import RecipeSOP
+from app.models.dish import Dish, DishComponent
+from app.models.ingredient import Ingredient
+from app.models.recipe import RecipeSOP
 
 
 class SOPService:

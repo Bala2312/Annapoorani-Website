@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import Date, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.app.db.base import Base
+from app.db.base import Base
 
 
 class DailyMenu(Base):
@@ -16,6 +16,7 @@ class DailyMenu(Base):
     service_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     meal_service: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(50), default="draft")
+    cutoff_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     items: Mapped[list["DailyMenuItem"]] = relationship(back_populates="daily_menu")
     orders: Mapped[list["Order"]] = relationship(back_populates="daily_menu")

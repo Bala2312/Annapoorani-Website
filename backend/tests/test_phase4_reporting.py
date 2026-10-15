@@ -3,30 +3,30 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.db.base import Base
-from backend.app.db.database import SessionLocal, engine
-from backend.app.main import app
-from backend.app.models.audit import AuditLog
-from backend.app.models.daily_summary import DailySummary
-from backend.app.models.dish import Dish, DishComponent
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.inventory import InventoryMovement, MarketPrice, StockBatch
-from backend.app.models.menu import DailyMenu, DailyMenuItem
-from backend.app.models.notification import Notification
-from backend.app.models.order import Order, OrderItem
-from backend.app.models.production import ProductionBatch
-from backend.app.models.recipe import RecipeSOP
-from backend.app.models.reconciliation import ServiceReconciliation
-from backend.app.models.role import Role
-from backend.app.models.user import User
-from backend.app.models.yield_log import WasteDecomposition, YieldEntry
-from backend.app.services.chef_log_service import ChefLogService
-from backend.app.services.dashboard_service import DashboardService
-from backend.app.services.order_service import OrderService
-from backend.app.services.production_service import ProductionService
-from backend.app.services.reporting_service import DailySummaryService, EODValidationService, WeeklyReportService
-from backend.app.services.reconciliation_service import ReconciliationService
-from backend.app.services.sop_service import SOPService
+from app.db.base import Base
+from app.db.database import SessionLocal, engine
+from app.main import app
+from app.models.audit import AuditLog
+from app.models.daily_summary import DailySummary
+from app.models.dish import Dish, DishComponent
+from app.models.ingredient import Ingredient
+from app.models.inventory import InventoryMovement, MarketPrice, StockBatch
+from app.models.menu import DailyMenu, DailyMenuItem
+from app.models.notification import Notification
+from app.models.order import Order, OrderItem
+from app.models.production import ProductionBatch
+from app.models.recipe import RecipeSOP
+from app.models.reconciliation import ServiceReconciliation
+from app.models.role import Role
+from app.models.user import User
+from app.models.yield_log import WasteDecomposition, YieldEntry
+from app.services.chef_log_service import ChefLogService
+from app.services.dashboard_service import DashboardService
+from app.services.order_service import OrderService
+from app.services.production_service import ProductionService
+from app.services.reporting_service import DailySummaryService, EODValidationService, WeeklyReportService
+from app.services.reconciliation_service import ReconciliationService
+from app.services.sop_service import SOPService
 
 
 @pytest.fixture

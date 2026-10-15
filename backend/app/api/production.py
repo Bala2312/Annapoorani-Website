@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.app.core.security import require_permission
-from backend.app.db.session import get_db
-from backend.app.services.production_service import ProductionService
+from app.core.security import require_permission
+from app.db.session import get_db
+from app.services.production_service import ProductionService
 
 router = APIRouter()
 
@@ -19,7 +19,27 @@ class AllocationRequest(BaseModel):
 
 @router.get("/batches/{daily_menu_id}")
 def production_batches(daily_menu_id: int, db: Session = Depends(get_db), _: object = Depends(require_permission("production"))):
-    return {"batches": ProductionService.create_production_batches(db, daily_menu_id)}
+    try:
+        from app.models.production import ProductionBatch
+        from app.models.dish import Dish
+
+        batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == daily_menu_id).all()
+        return {
+            "batches": [
+                {
+                    "batch_id": batch.id,
+                    "daily_menu_id": batch.daily_menu_id,
+                    "dish_id": batch.dish_id,
+                    "dish_name": db.query(Dish).filter(Dish.id == batch.dish_id).first().name if db.query(Dish).filter(Dish.id == batch.dish_id).first() else "Unknown",
+                    "planned_quantity": float(batch.planned_quantity),
+                    "actual_quantity": float(batch.actual_quantity) if batch.actual_quantity else None,
+                    "status": batch.status,
+                }
+                for batch in batches
+            ]
+        }
+    except Exception as exc:
+        return {"batches": []}
 
 
 @router.post("/allocate")

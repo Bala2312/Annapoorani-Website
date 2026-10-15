@@ -1,11 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.dish import Dish
-from backend.app.models.menu import DailyMenu, DailyMenuItem
-from backend.app.models.order import Order, OrderItem
-from backend.app.services.audit_service import AuditService
+from app.models.dish import Dish
+from app.models.menu import DailyMenu, DailyMenuItem
+from app.models.order import Order, OrderItem
+from app.services.audit_service import AuditService
 
 
 class OrderService:
@@ -50,7 +50,7 @@ class OrderService:
             daily_menu_id=daily_menu_id,
             user_id=user_id,
             status="placed",
-            placed_at=datetime.utcnow(),
+            placed_at=datetime.now(timezone.utc),
             customer_name=customer_name,
             notes=notes,
         )
@@ -69,6 +69,67 @@ class OrderService:
             entity_id=order.id,
             actor_user_id=user_id,
             details={"daily_menu_id": daily_menu_id, "dish_id": dish_id, "quantity": int(quantity), "customer_name": customer_name},
+        )
+        return order
+
+    @staticmethod
+    def create_order_with_items(
+        db: Session,
+        *,
+        daily_menu_id: int,
+        user_id: int,
+        customer_name: str = "",
+        notes: str = "",
+        items: list[dict],
+    ) -> Order:
+        """Create a single order with multiple items atomically."""
+        if not items or len(items) == 0:
+            raise ValueError("At least one order item is required.")
+
+        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
+        if not daily_menu:
+            raise ValueError("Daily menu not found.")
+        if daily_menu.status == "locked":
+            raise ValueError("This service is locked. New orders are no longer accepted.")
+
+        # Validate all dishes are on menu
+        for item in items:
+            dish_id = item.get("dish_id")
+            quantity = item.get("quantity", 1)
+            if quantity <= 0:
+                raise ValueError("Order quantity must be greater than zero.")
+            if not OrderService._dish_is_on_menu(db, daily_menu_id, dish_id):
+                dish = db.query(Dish).filter(Dish.id == dish_id).first()
+                dish_name = dish.name if dish else f"ID {dish_id}"
+                raise ValueError(f"Dish '{dish_name}' is not available on the selected daily menu.")
+
+        order = Order(
+            daily_menu_id=daily_menu_id,
+            user_id=user_id,
+            status="placed",
+            placed_at=datetime.now(timezone.utc),
+            customer_name=customer_name,
+            notes=notes,
+        )
+        db.add(order)
+        db.flush()
+
+        for item in items:
+            dish_id = item.get("dish_id")
+            quantity = item.get("quantity", 1)
+            item_notes = item.get("notes", "")
+            order_item = OrderItem(order_id=order.id, dish_id=dish_id, quantity=int(quantity), notes=item_notes)
+            db.add(order_item)
+
+        db.commit()
+        db.refresh(order)
+        AuditService.write_log(
+            db,
+            action="order_created",
+            entity_type="order",
+            entity_id=order.id,
+            actor_user_id=user_id,
+            details={"daily_menu_id": daily_menu_id, "items": items, "customer_name": customer_name},
         )
         return order
 
@@ -124,7 +185,7 @@ class OrderService:
         if order.status != "placed":
             raise ValueError("Only placed orders can be locked.")
         order.status = "included_in_batch"
-        order.locked_at = datetime.utcnow()
+        order.locked_at = datetime.now(timezone.utc)
         db.commit()
         db.refresh(order)
         AuditService.write_log(
@@ -148,7 +209,7 @@ class OrderService:
             if order.status == "cancelled":
                 continue
             order.status = "included_in_batch"
-            order.locked_at = datetime.utcnow()
+            order.locked_at = datetime.now(timezone.utc)
 
         daily_menu.status = "locked"
         db.commit()
@@ -160,6 +221,32 @@ class OrderService:
             details={"orders_locked": len(orders), "meal_service": daily_menu.meal_service},
         )
         return {"daily_menu_id": daily_menu_id, "orders_locked": len(orders), "status": daily_menu.status}
+
+    @staticmethod
+    def unlock_service_orders(db: Session, daily_menu_id: int):
+        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
+        if not daily_menu:
+            raise ValueError("Daily menu not found.")
+
+        if daily_menu.status != "locked":
+            raise ValueError("Service is not locked.")
+
+        orders = db.query(Order).filter(Order.daily_menu_id == daily_menu_id).all()
+        for order in orders:
+            if order.status == "included_in_batch":
+                order.status = "placed"
+                order.locked_at = None
+
+        daily_menu.status = "published"
+        db.commit()
+        AuditService.write_log(
+            db,
+            action="service_unlocked",
+            entity_type="daily_menu",
+            entity_id=daily_menu_id,
+            details={"orders_unlocked": len(orders), "meal_service": daily_menu.meal_service},
+        )
+        return {"daily_menu_id": daily_menu_id, "orders_unlocked": len(orders), "status": daily_menu.status}
 
     @staticmethod
     def cancel_order(db: Session, order_id: int, reason: str = "") -> Order:

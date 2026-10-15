@@ -12,19 +12,25 @@
       <div class="login-brand">
         <img src="/logo.jpg" alt="Annapoorani Kitchen logo" />
         <div class="login-brand-mark">
-          <strong>Sri Annapoorani</strong>
-          <span>Veg Delight</span>
+          <strong>Sri Annapoorani Veg Delight</strong>
+          <span>TASTE OF HOME IN EVERY BITE</span>
         </div>
       </div>
 
       <div class="login-card">
-        <h2>Welcome back</h2>
-        <p>Kitchen operations access</p>
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <div>
+            <h2 id="authTitle">Welcome back</h2>
+            <p id="authSubtitle">Kitchen operations access</p>
+          </div>
+          <button id="toggleAuthMode" class="btn btn-link btn-sm px-0 text-decoration-none" type="button">Sign Up</button>
+        </div>
+
         <form id="loginForm">
           <div class="login-fields">
             <div>
-              <label class="form-label" for="usernameInput">Username</label>
-              <input id="usernameInput" name="username" type="text" class="form-control" placeholder="admin" required />
+              <label class="form-label" for="usernameInput">User ID / Username</label>
+              <input id="usernameInput" name="username" type="text" class="form-control" placeholder="admin or staffuser" required />
             </div>
             <div>
               <label class="form-label" for="passwordInput">Password</label>
@@ -33,6 +39,40 @@
           </div>
           <button class="btn btn-primary w-100 mt-3" type="submit">Login</button>
           <div id="loginStatus" class="login-status alert alert-info d-none"></div>
+        </form>
+
+        <form id="signupForm" class="d-none">
+          <div class="login-fields">
+            <div>
+              <label class="form-label" for="signupName">Name</label>
+              <input id="signupName" name="full_name" type="text" class="form-control" placeholder="Your full name" required />
+            </div>
+            <div>
+              <label class="form-label" for="signupUsername">Username</label>
+              <input id="signupUsername" name="username" type="text" class="form-control" placeholder="unique username" required />
+            </div>
+            <div>
+              <label class="form-label" for="signupMobile">Mobile Number</label>
+              <input id="signupMobile" name="mobile_number" type="tel" class="form-control" placeholder="+91 98765 43210" required />
+            </div>
+            <div>
+              <label class="form-label" for="signupEmail">Email ID</label>
+              <input id="signupEmail" name="email" type="email" class="form-control" placeholder="name@example.com" required />
+            </div>
+            <div>
+              <label class="form-label" for="signupPassword">Password</label>
+              <input id="signupPassword" name="password" type="password" class="form-control" placeholder="Create a password" required />
+            </div>
+            <div>
+              <label class="form-label" for="signupOtp">OTP</label>
+              <input id="signupOtp" name="otp" type="text" class="form-control" placeholder="Enter OTP" maxlength="6" />
+            </div>
+          </div>
+          <div class="d-flex gap-2 mt-3">
+            <button id="sendOtpButton" class="btn btn-outline-primary flex-grow-1" type="button">Send OTP</button>
+            <button class="btn btn-primary flex-grow-1" type="submit">Create Account</button>
+          </div>
+          <div id="signupStatus" class="login-status alert alert-info d-none"></div>
         </form>
       </div>
     </div>

@@ -1,15 +1,16 @@
 import re
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.inventory import InventoryMovement
-from backend.app.models.production import ProductionBatch
-from backend.app.models.yield_log import WasteDecomposition, YieldEntry
-from backend.app.services.audit_service import AuditService
-from backend.app.utils.calculations import calculate_variance
+from app.models.ingredient import Ingredient
+from app.models.inventory import InventoryMovement
+from app.models.production import ProductionBatch
+from app.models.production import StockConsumption
+from app.models.yield_log import WasteDecomposition, YieldEntry
+from app.services.audit_service import AuditService
+from app.utils.calculations import calculate_variance
 
 
 class ChefLogService:
@@ -81,7 +82,7 @@ class ChefLogService:
         return parsed
 
     @staticmethod
-    def record_yield(db: Session, production_batch_id: int, actual_yield: float, remarks_text: str = "") -> YieldEntry:
+    def record_yield(db: Session, production_batch_id: int, actual_yield: float, remarks_text: str = "", structured_waste: list[dict] | None = None) -> YieldEntry:
         if actual_yield < 0:
             raise ValueError("Actual yield cannot be negative.")
 
@@ -97,7 +98,7 @@ class ChefLogService:
             actual_yield=float(actual_yield),
             remarks_text=remarks_text or "",
             variance=float(variance),
-            entered_at=datetime.utcnow(),
+            entered_at=datetime.now(timezone.utc),
         )
         db.add(yield_entry)
         db.flush()
@@ -105,39 +106,37 @@ class ChefLogService:
         batch.actual_quantity = float(actual_yield)
         batch.status = "yield_recorded"
 
-        waste_entries = ChefLogService._parse_waste_text(db, remarks_text)
+        waste_entries = list(structured_waste or []) or ChefLogService._parse_waste_text(db, remarks_text)
         for waste in waste_entries:
-            ingredient = db.query(Ingredient).filter(Ingredient.id == waste["ingredient_id"]).first()
+            ingredient = db.query(Ingredient).filter(Ingredient.id == waste.get("ingredient_id")).first()
             if ingredient is None:
                 continue
+            amount = float(waste.get("wasted_quantity", waste.get("quantity", 0.0)))
+            if amount < 0:
+                raise ValueError("Waste quantity cannot be negative.")
             existing = (
                 db.query(WasteDecomposition)
                 .filter(WasteDecomposition.yield_entry_id == yield_entry.id, WasteDecomposition.ingredient_id == ingredient.id)
                 .first()
             )
             if existing is not None:
-                existing.wasted_quantity = float(waste["wasted_quantity"])
+                existing.wasted_quantity = amount
                 continue
             db.add(
                 WasteDecomposition(
                     yield_entry_id=yield_entry.id,
                     ingredient_id=ingredient.id,
-                    wasted_quantity=float(waste["wasted_quantity"]),
+                    wasted_quantity=amount,
                     reason=remarks_text or "",
                 )
             )
-            ingredient.current_stock = max(0.0, ingredient.current_stock - float(waste["wasted_quantity"]))
-            db.add(
-                InventoryMovement(
-                    ingredient_id=ingredient.id,
-                    movement_type="WASTE",
-                    quantity_delta=-float(waste["wasted_quantity"]),
-                    unit_cost=0.0,
-                    reference_type="yield_entry",
-                    reference_id=str(yield_entry.id),
-                    notes=f"Waste logged for batch {batch.id}",
-                )
-            )
+            consumption = db.query(StockConsumption).filter(StockConsumption.production_batch_id == batch.id, StockConsumption.ingredient_id == ingredient.id).first()
+            if consumption is not None:
+                consumption.quantity_wasted += amount
+                consumption.quantity_used = consumption.quantity_allocated
+
+        for consumption in db.query(StockConsumption).filter(StockConsumption.production_batch_id == batch.id).all():
+            consumption.quantity_used = consumption.quantity_allocated
 
         db.commit()
         db.refresh(yield_entry)
@@ -148,4 +147,12 @@ class ChefLogService:
             entity_id=yield_entry.id,
             details={"production_batch_id": batch.id, "actual_yield": float(actual_yield), "variance": float(variance)},
         )
+        # Learning and reconciliation are triggered only after a durable chef
+        # record exists; they never alter the original allocation.
+        from app.services.ai_learning_service import AIService
+        from app.services.reconciliation_service import ReconciliationService
+        AIService.decompose_chef_feedback(db, yield_entry.id)
+        pending = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == batch.daily_menu_id).all()
+        if pending and all(item.status == "yield_recorded" for item in pending):
+            ReconciliationService.reconcile_service(db, batch.daily_menu_id)
         return yield_entry

@@ -1,17 +1,17 @@
 import json
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from backend.app.ml.evaluation import evaluate_model
-from backend.app.models.ai_learning import ForecastResult, IngredientLearningSignal, LearningObservation, ModelUpdateLog
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.inventory import MarketPrice
-from backend.app.models.production import ProductionBatch
-from backend.app.models.recipe import RecipeSOP
-from backend.app.models.yield_log import YieldEntry
-from backend.app.services.chef_log_service import ChefLogService
+from app.ml.evaluation import evaluate_model
+from app.models.ai_learning import ForecastResult, IngredientLearningSignal, LearningObservation, ModelUpdateLog
+from app.models.ingredient import Ingredient
+from app.models.inventory import MarketPrice
+from app.models.production import ProductionBatch
+from app.models.recipe import RecipeSOP
+from app.models.yield_log import YieldEntry
+from app.services.chef_log_service import ChefLogService
 
 
 class AIService:
@@ -36,7 +36,7 @@ class AIService:
             metric_value=float(metric_value),
             status=status,
             details=json.dumps(details or {}, default=str),
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(timezone.utc),
         )
         db.add(payload)
         db.commit()
@@ -76,7 +76,7 @@ class AIService:
             actual_value=float(actual_value),
             error=float(error),
             details=json.dumps(details or {}, default=str),
-            created_at=datetime.utcnow(),
+            created_at=datetime.now(timezone.utc),
         )
         db.add(row)
         db.commit()
@@ -144,7 +144,7 @@ class AIService:
                 actual_waste_quantity=actual,
                 difference=actual - predicted,
                 source_text=yield_entry.remarks_text or "",
-                created_at=datetime.utcnow(),
+                created_at=datetime.now(timezone.utc),
             )
             db.add(signal)
             db.flush()
@@ -264,7 +264,7 @@ class AIService:
         item = MarketPrice(
             ingredient_id=ingredient_id,
             price=float(price),
-            recorded_on=recorded_on or datetime.utcnow(),
+            recorded_on=recorded_on or datetime.now(timezone.utc),
             market=market or "",
             source=source or "",
             status=status,
@@ -340,7 +340,7 @@ class AIService:
                 suggested_purchase_qty=float(purchase_qty),
                 actual_value=float(average),
                 model_name=model_name,
-                created_at=datetime.utcnow(),
+                created_at=datetime.now(timezone.utc),
             )
         )
         db.commit()

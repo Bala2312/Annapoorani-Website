@@ -2,10 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.app.core.security import require_permission
-from backend.app.db.session import get_db
-from backend.app.models.inventory import MarketPrice
-from backend.app.services.ai_learning_service import AIService
+from app.core.security import require_permission
+from app.db.session import get_db
+from app.models.inventory import MarketPrice
+from app.services.ai_learning_service import AIService
+from app.ml.training import train_correction_champion
 
 router = APIRouter()
 
@@ -78,3 +79,9 @@ def record_market_price(payload: MarketPriceRequest, db: Session = Depends(get_d
 @router.get("/forecast")
 def ai_forecast(db: Session = Depends(get_db), ingredient_id: int | None = Query(default=None), model_name: str = "demand_forecast", _: object = Depends(require_permission("ai"))):
     return AIService.create_forecast(db, ingredient_id=ingredient_id, model_name=model_name)
+
+
+@router.post("/train")
+def train_models(db: Session = Depends(get_db), _: object = Depends(require_permission("ai"))):
+    """Authorized, explicit training action; it never fabricates observations."""
+    return train_correction_champion(db)

@@ -2,15 +2,15 @@ from collections import defaultdict
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.dish import Dish
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.inventory import InventoryMovement
-from backend.app.models.menu import DailyMenu
-from backend.app.models.production import ProductionBatch, StockConsumption
-from backend.app.models.reconciliation import ServiceReconciliation
-from backend.app.models.yield_log import WasteDecomposition, YieldEntry
-from backend.app.services.production_service import ProductionService
-from backend.app.services.reporting_service import EODValidationService
+from app.models.dish import Dish
+from app.models.ingredient import Ingredient
+from app.models.inventory import InventoryMovement
+from app.models.menu import DailyMenu
+from app.models.production import ProductionBatch, StockConsumption
+from app.models.reconciliation import ServiceReconciliation
+from app.models.yield_log import WasteDecomposition, YieldEntry
+from app.services.production_service import ProductionService
+from app.services.reporting_service import EODValidationService
 
 
 class DashboardService:
@@ -44,6 +44,21 @@ class DashboardService:
         )
         reconciliation = db.query(ServiceReconciliation).filter(ServiceReconciliation.daily_menu_id == menu.id).first()
 
+        # Get ML predictions if menu is locked
+        predicted_quantities = {}
+        if menu and menu.status == "locked":
+            try:
+                prediction_result = ProductionService.predict_ingredient_requirements(db, menu.id)
+                for pred in prediction_result.get("predictions", []):
+                    predicted_quantities[pred["ingredient_id"]] = {
+                        "predicted_quantity": pred["predicted_quantity"],
+                        "correction_factor": pred["correction_factor"],
+                        "status": pred["status"],
+                        "source": pred["source"],
+                    }
+            except Exception:
+                pass  # ML predictions optional
+
         to_use = []
         requirement_rows = ProductionService.aggregate_requirements_for_service(db, menu.id)["ingredients"] if menu else []
         if requirement_rows:
@@ -54,15 +69,25 @@ class DashboardService:
                 required_quantity = float(requirement["required_quantity"])
                 available_quantity = float(ingredient.current_stock or 0.0)
                 shortage_quantity = max(0.0, required_quantity - available_quantity)
+
+                # Add predicted quantity if available
+                pred_info = predicted_quantities.get(ingredient.id, {})
+                predicted_quantity = pred_info.get("predicted_quantity", required_quantity)
+                predicted_shortage = max(0.0, predicted_quantity - available_quantity)
+
                 to_use.append(
                     {
                         "ingredient_id": ingredient.id,
                         "ingredient_name": ingredient.name,
-                        "required_quantity": required_quantity,
+                        "theoretical_quantity": required_quantity,
+                        "predicted_quantity": predicted_quantity,
                         "available_quantity": available_quantity,
                         "allocated_quantity": min(required_quantity, available_quantity),
                         "shortage_quantity": shortage_quantity,
+                        "predicted_shortage_quantity": predicted_shortage,
                         "allocation_status": "shortage" if shortage_quantity > 0 else "ready",
+                        "prediction_status": pred_info.get("status", "unavailable"),
+                        "prediction_source": pred_info.get("source", "none"),
                     }
                 )
         else:
@@ -75,15 +100,24 @@ class DashboardService:
                     allocated = float(row.quantity_allocated or 0.0)
                     available = float(ingredient.current_stock or 0.0)
                     shortage = max(0.0, allocated - available)
+
+                    pred_info = predicted_quantities.get(ingredient.id, {})
+                    predicted_quantity = pred_info.get("predicted_quantity", allocated)
+                    predicted_shortage = max(0.0, predicted_quantity - available)
+
                     to_use.append(
                         {
                             "ingredient_id": ingredient.id,
                             "ingredient_name": ingredient.name,
-                            "required_quantity": allocated,
+                            "theoretical_quantity": allocated,
+                            "predicted_quantity": predicted_quantity,
                             "available_quantity": available,
                             "allocated_quantity": min(allocated, available),
                             "shortage_quantity": shortage,
+                            "predicted_shortage_quantity": predicted_shortage,
                             "allocation_status": "shortage" if shortage > 0 else "ready",
+                            "prediction_status": pred_info.get("status", "unavailable"),
+                            "prediction_source": pred_info.get("source", "none"),
                         }
                     )
 
@@ -128,11 +162,11 @@ class DashboardService:
                 "reconciliation_status": reconciliation.status if reconciliation else "pending",
             },
             "eod_status": {
-                "ready": eod_status["ready"],
-                "errors": eod_status["errors"],
-                "warnings": eod_status["warnings"],
-                "missing_yield_entries": eod_status["missing_yield_entries"],
-                "unreconciled_services": eod_status["unreconciled_services"],
+                "ready": eod_status.get("ready", False),
+                "errors": eod_status.get("errors", []),
+                "warnings": eod_status.get("warnings", []),
+                "missing_yield_entries": eod_status.get("missing_yield_entries", []),
+                "unreconciled_services": eod_status.get("unreconciled_services", []),
             },
             "status": "ready" if reconciliation is not None or yield_logged == len(batches) else "pending",
             "summary": {

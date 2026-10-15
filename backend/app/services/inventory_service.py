@@ -1,10 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.inventory import InventoryMovement, StockBatch
-from backend.app.services.audit_service import AuditService
+from app.models.ingredient import Ingredient
+from app.models.inventory import InventoryMovement, StockBatch
+from app.services.audit_service import AuditService
 
 
 class InventoryService:
@@ -49,6 +49,7 @@ class InventoryService:
         for ingredient in items:
             rows.append(
                 {
+                    "id": ingredient.id,
                     "sku": ingredient.code,
                     "name": ingredient.name,
                     "category": ingredient.category,
@@ -91,7 +92,7 @@ class InventoryService:
             quantity_received=quantity,
             unit_cost=unit_cost,
             supplier=supplier,
-            received_on=datetime.utcnow(),
+            received_on=datetime.now(timezone.utc),
             created_by="system",
         )
         movement = InventoryMovement(

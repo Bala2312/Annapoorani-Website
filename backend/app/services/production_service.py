@@ -1,17 +1,19 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
+import json
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.inventory import InventoryMovement
-from backend.app.models.menu import DailyMenu
-from backend.app.models.order import Order, OrderItem
-from backend.app.models.production import ProductionBatch, StockConsumption
-from backend.app.services.audit_service import AuditService
-from backend.app.services.notification_service import NotificationService
-from backend.app.services.order_service import OrderService
-from backend.app.services.sop_service import SOPService
+from app.models.ai_learning import LearningObservation
+from app.models.ingredient import Ingredient
+from app.models.inventory import InventoryMovement
+from app.models.menu import DailyMenu
+from app.models.order import Order, OrderItem
+from app.models.production import ProductionBatch, StockConsumption
+from app.services.audit_service import AuditService
+from app.services.notification_service import NotificationService
+from app.services.order_service import OrderService
+from app.services.sop_service import SOPService
 
 
 class ProductionService:
@@ -55,6 +57,76 @@ class ProductionService:
         return {"daily_menu_id": daily_menu_id, "ingredients": rows}
 
     @staticmethod
+    def predict_ingredient_requirements(db: Session, daily_menu_id: int, model_name: str = "demand_forecast") -> dict:
+        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
+        if not daily_menu:
+            raise ValueError("Daily menu not found.")
+        if daily_menu.status != "locked":
+            raise ValueError("Daily menu must be locked before ingredient prediction.")
+
+        requirement_summary = ProductionService.aggregate_requirements_for_service(db, daily_menu_id)
+        ingredient_rows = requirement_summary.get("ingredients", [])
+        if not ingredient_rows:
+            return {
+                "daily_menu_id": daily_menu_id,
+                "status": "insufficient_data",
+                "predictions": [],
+                "message": "No ingredient requirements are available for this service yet.",
+            }
+
+        history_by_ingredient: dict[int, list[LearningObservation]] = defaultdict(list)
+        historical_rows = db.query(LearningObservation).filter(LearningObservation.model_name == model_name).all()
+        for row in historical_rows:
+            if row.ingredient_id is not None:
+                history_by_ingredient[int(row.ingredient_id)].append(row)
+
+        from app.ml.training import load_champion
+        champion = load_champion()
+        predictions = []
+        statuses = []
+        for row in ingredient_rows:
+            ingredient_id = int(row["ingredient_id"])
+            baseline_quantity = float(row["required_quantity"])
+            observations = history_by_ingredient.get(ingredient_id, [])
+            ratios = []
+            for observation in observations:
+                predicted = float(observation.predicted_value or 0.0)
+                actual = float(observation.actual_value or 0.0)
+                if predicted > 0:
+                    ratios.append(actual / predicted)
+            if champion is not None:
+                model = champion["model"]
+                feature = [[ingredient_id, 0, daily_menu.service_date.weekday(), baseline_quantity]]
+                correction_factor = max(0.0, float(model.predict(feature)[0]))
+                source = f"trained_ml:{champion['model_name']}"
+            else:
+                correction_factor = sum(ratios) / len(ratios) if ratios else 1.0
+                source = "history_correction" if ratios else "deterministic_sop_baseline"
+            corrected_quantity = max(0.0, baseline_quantity * correction_factor)
+            status = "ok" if ratios else "insufficient_data"
+            statuses.append(status)
+            predictions.append(
+                {
+                    "ingredient_id": ingredient_id,
+                    "ingredient_name": row["ingredient_name"],
+                    "unit": row["unit"],
+                    "baseline_quantity": round(baseline_quantity, 4),
+                    "predicted_quantity": round(corrected_quantity, 4),
+                    "correction_factor": round(correction_factor, 4),
+                    "status": status,
+                    "source": source,
+                }
+            )
+
+        overall_status = "ok" if all(status == "ok" for status in statuses) else "insufficient_data"
+        return {
+            "daily_menu_id": daily_menu_id,
+            "status": overall_status,
+            "predictions": predictions,
+            "message": "Prediction preserves the deterministic SOP baseline; a persisted champion is used only when it is available.",
+        }
+
+    @staticmethod
     def create_production_batches(db: Session, daily_menu_id: int):
         daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
         if not daily_menu:
@@ -74,13 +146,15 @@ class ProductionService:
                 created_batches.append(existing)
                 continue
 
+            snapshot = SOPService.expand_dish_requirements(db, dish_id, float(quantity))
             batch = ProductionBatch(
                 daily_menu_id=daily_menu_id,
                 dish_id=dish_id,
                 planned_quantity=float(quantity),
                 actual_quantity=0.0,
                 status="planned",
-                created_at=datetime.utcnow(),
+                sop_snapshot=json.dumps(snapshot),
+                created_at=datetime.now(timezone.utc),
             )
             db.add(batch)
             db.flush()
@@ -112,12 +186,14 @@ class ProductionService:
             raise ValueError("Production batch not found.")
 
         valid_flow = ["planned", "allocated", "cooking", "yield_recorded", "reconciled"]
+        if new_status not in valid_flow:
+            raise ValueError(f"Invalid status: {new_status}")
         current_index = valid_flow.index(batch.status)
         target_index = valid_flow.index(new_status)
         if target_index < current_index:
             raise ValueError(f"Invalid production status transition from {batch.status} to {new_status}.")
-        if new_status not in valid_flow:
-            raise ValueError(f"Invalid status: {new_status}")
+        if target_index > current_index + 1:
+            raise ValueError(f"Invalid production status transition from {batch.status} to {new_status}.")
         batch.status = new_status
         db.commit()
         AuditService.write_log(
@@ -154,7 +230,7 @@ class ProductionService:
 
         try:
             for requirement in requirements:
-                ingredient = db.query(Ingredient).filter(Ingredient.id == requirement["ingredient_id"]).first()
+                ingredient = db.query(Ingredient).filter(Ingredient.id == requirement["ingredient_id"]).with_for_update().first()
                 if ingredient is None:
                     continue
                 required = float(requirement["required_quantity"])
@@ -259,10 +335,11 @@ class ProductionService:
         if not batch:
             raise ValueError("Production batch not found.")
 
-        requirements = ProductionService.aggregate_requirements_for_service(db, batch.daily_menu_id)["ingredients"]
-        for requirement in requirements:
-            ingredient_id = requirement["ingredient_id"]
-            quantity = float(requirement["required_quantity"])
+        try:
+            requirements = {int(key): float(value) for key, value in json.loads(batch.sop_snapshot or "{}").items()}
+        except (ValueError, TypeError):
+            requirements = SOPService.expand_dish_requirements(db, batch.dish_id, batch.planned_quantity)
+        for ingredient_id, quantity in requirements.items():
             existing = (
                 db.query(StockConsumption)
                 .filter(StockConsumption.production_batch_id == batch.id, StockConsumption.ingredient_id == ingredient_id)

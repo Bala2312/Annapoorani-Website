@@ -28,8 +28,8 @@ ROLE_PERMISSIONS = {
         "ai",
         "market",
     },
-    Role.STAFF: {"dashboard", "menu", "orders"},
-    Role.CHEF: {"dashboard", "chef_log", "production", "reports", "menu", "orders"},
+    Role.STAFF: {"dashboard", "menu", "orders", "notifications"},
+    Role.CHEF: {"dashboard", "chef_log", "production", "reports", "menu", "orders", "notifications"},
     Role.PROCUREMENT: {"inventory", "purchases", "reports", "dashboard"},
     Role.SCHEDULER: {"reports", "ai_jobs", "dashboard"},
 }

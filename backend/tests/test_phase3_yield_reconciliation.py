@@ -1,21 +1,21 @@
 from datetime import date
 
-from backend.app.db.base import Base
-from backend.app.db.database import SessionLocal, engine
-from backend.app.models.dish import Dish, DishComponent
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.menu import DailyMenu, DailyMenuItem
-from backend.app.models.order import Order
-from backend.app.models.production import ProductionBatch
-from backend.app.models.recipe import RecipeSOP
-from backend.app.models.role import Role
-from backend.app.models.user import User
-from backend.app.models.yield_log import WasteDecomposition, YieldEntry
-from backend.app.services.chef_log_service import ChefLogService
-from backend.app.services.dashboard_service import DashboardService
-from backend.app.services.order_service import OrderService
-from backend.app.services.production_service import ProductionService
-from backend.app.services.reconciliation_service import ReconciliationService
+from app.db.base import Base
+from app.db.database import SessionLocal, engine
+from app.models.dish import Dish, DishComponent
+from app.models.ingredient import Ingredient
+from app.models.menu import DailyMenu, DailyMenuItem
+from app.models.order import Order
+from app.models.production import ProductionBatch
+from app.models.recipe import RecipeSOP
+from app.models.role import Role
+from app.models.user import User
+from app.models.yield_log import WasteDecomposition, YieldEntry
+from app.services.chef_log_service import ChefLogService
+from app.services.dashboard_service import DashboardService
+from app.services.order_service import OrderService
+from app.services.production_service import ProductionService
+from app.services.reconciliation_service import ReconciliationService
 
 
 def setup_db():

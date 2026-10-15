@@ -2,8 +2,8 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.dish import Dish
-from backend.app.models.menu import DailyMenu, DailyMenuItem
+from app.models.dish import Dish
+from app.models.menu import DailyMenu, DailyMenuItem
 
 
 class MenuService:
@@ -14,7 +14,7 @@ class MenuService:
         target_date = service_date or date.today()
         menu = db.query(DailyMenu).filter(DailyMenu.service_date == target_date, DailyMenu.meal_service == meal_service).first()
         if menu is None:
-            dishes = db.query(Dish).all()
+            dishes = db.query(Dish).filter(Dish.is_active == True).all()
             if not dishes:
                 default_dishes = [
                     Dish(code="CHICKEN_BIRYANI", name="Chicken Biryani", description="Signature biryani"),
@@ -22,7 +22,7 @@ class MenuService:
                 ]
                 db.add_all(default_dishes)
                 db.commit()
-                dishes = db.query(Dish).all()
+                dishes = db.query(Dish).filter(Dish.is_active == True).all()
 
             menu = DailyMenu(service_date=target_date, meal_service=meal_service, status="published")
             db.add(menu)
@@ -30,6 +30,8 @@ class MenuService:
             for index, dish in enumerate(dishes[:2], start=1):
                 db.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=index))
             db.commit()
+        elif menu.status == "locked":
+            raise ValueError("Locked menus cannot be changed.")
 
         items = (
             db.query(DailyMenuItem)
@@ -45,6 +47,7 @@ class MenuService:
                 "menu_id": item.daily_menu_id,
                 "service_date": menu.service_date.isoformat(),
                 "meal_service": menu.meal_service,
+                "status": menu.status,
             }
             for item in items
         ]
@@ -77,7 +80,16 @@ class MenuService:
 
             if dish_id in (None, ""):
                 continue
-            dish_id = int(dish_id)
+            try:
+                dish_id = int(dish_id)
+            except (ValueError, TypeError):
+                continue  # Skip non-integer IDs
+
+            # Validate that the dish exists and is active
+            dish = db.query(Dish).filter(Dish.id == dish_id, Dish.is_active == True).first()
+            if not dish:
+                continue  # Skip invalid or inactive dishes
+
             if dish_id in seen_dish_ids:
                 continue
             seen_dish_ids.add(dish_id)

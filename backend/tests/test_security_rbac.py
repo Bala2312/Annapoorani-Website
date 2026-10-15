@@ -1,12 +1,12 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.core.security import hash_password
-from backend.app.db.base import Base
-from backend.app.db.database import SessionLocal, engine
-from backend.app.main import app
-from backend.app.models.role import Role
-from backend.app.models.user import User
+from app.core.security import hash_password
+from app.db.base import Base
+from app.db.database import SessionLocal, engine
+from app.main import app
+from app.models.role import Role
+from app.models.user import User
 
 
 @pytest.fixture

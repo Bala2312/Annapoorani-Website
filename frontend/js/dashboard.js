@@ -3,10 +3,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const toUseBody = document.querySelector('#toUseBody');
   const statusAlert = document.querySelector('#statusAlert');
   const eodButton = document.querySelector('#generateEod');
+  const eodProgress = document.querySelector('#eodProgress');
+  const eodSummaryState = document.querySelector('#eodSummaryState');
 
   function renderLoadingState() {
     if (toUseBody) {
-      toUseBody.innerHTML = '<tr><td colspan="5"><div class="loading-state">Loading service data…</div></td></tr>';
+      toUseBody.innerHTML = '<tr><td colspan="6"><div class="loading-state">Loading service data…</div></td></tr>';
     }
     if (statusAlert) {
       statusAlert.innerHTML = '<div class="alert alert-info mb-0">Checking kitchen readiness…</div>';
@@ -15,7 +17,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderEmptyState(message) {
     if (toUseBody) {
-      toUseBody.innerHTML = `<tr><td colspan="5"><div class="empty-state small">${message}</div></td></tr>`;
+      toUseBody.innerHTML = `<tr><td colspan="6"><div class="empty-state small">${message}</div></td></tr>`;
     }
   }
 
@@ -50,15 +52,24 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderEmptyState('No ingredients required for the current service yet. Continue recording kitchen services to unlock the pull list.');
     } else {
       toUseBody.innerHTML = rows.map((row) => {
+        const theoretical = Number(row.theoretical_quantity || 0);
+        const predicted = Number(row.predicted_quantity || 0);
+        const available = Number(row.available_quantity || 0);
         const shortage = Number(row.shortage_quantity || 0);
+        const predictedShortage = Number(row.predicted_shortage_quantity || 0);
         const statusClass = shortage > 0 ? 'status-danger' : 'status-success';
         const statusTextLabel = shortage > 0 ? 'Shortage' : 'Ready';
+        const predictionStatus = row.prediction_status || 'unavailable';
+        const predictionSource = row.prediction_source || 'none';
+        const hasPrediction = predictionStatus !== 'unavailable' && predicted !== theoretical;
+
         return `
           <tr>
             <td>${row.ingredient_name}</td>
-            <td>${Number(row.required_quantity).toFixed(2)}</td>
-            <td>${Number(row.available_quantity).toFixed(2)}</td>
-            <td>${shortage > 0 ? shortage.toFixed(2) : '0.00'}</td>
+            <td>${theoretical.toFixed(2)}${hasPrediction ? ` <small class="text-muted">(SOP)</small>` : ''}</td>
+            <td>${predicted.toFixed(2)}${hasPrediction ? ` <small class="text-${predictionStatus === 'ok' ? 'success' : 'warning'}">(${predictionSource})</small>` : ''}</td>
+            <td>${available.toFixed(2)}</td>
+            <td>${shortage > 0 ? shortage.toFixed(2) : '0.00'}${predictedShortage > shortage ? ` <small class="text-warning">(pred: ${predictedShortage.toFixed(2)})</small>` : ''}</td>
             <td><span class="status-badge ${statusClass}">${statusTextLabel}</span></td>
           </tr>
         `;
@@ -94,13 +105,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         : 'pending';
     }
 
-    if (document.querySelector('#eodSummaryState')) {
-      document.querySelector('#eodSummaryState').textContent = eod.ready ? 'Ready' : 'Pending';
+    // Update EOD progress
+    if (eodProgress && eodSummaryState) {
+      const progressPercent = eod.progress_percent || 0;
+      eodProgress.style.width = `${progressPercent}%`;
+      eodSummaryState.textContent = eod.ready ? 'Ready' : 'Pending';
     }
 
     if (eodButton) {
       eodButton.disabled = !eod.ready;
       eodButton.title = eod.ready ? 'Generate end-of-day summary' : 'Summary is unavailable until the day is reconciled';
+      eodButton.onclick = async () => {
+        if (!eod.ready) return;
+        eodButton.disabled = true;
+        try {
+          await window.api.apiRequest(`/reports/eod/${new Date().toISOString().slice(0, 10)}`, { method: 'POST' });
+          window.ui.showToast('End-of-day summary generated.', 'success');
+        } catch (error) {
+          window.ui.showToast(window.ui.sanitizeUserError(error), 'error');
+          eodButton.disabled = false;
+        }
+      };
     }
 
     if (summaryRoot) {

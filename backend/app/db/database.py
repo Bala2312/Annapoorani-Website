@@ -1,7 +1,7 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-from backend.app.core.config import DATABASE_URL
+from app.core.config import DATABASE_URL
 
 connect_args = {}
 if DATABASE_URL.startswith("sqlite"):

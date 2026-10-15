@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from backend.app.core.security import require_permission
-from backend.app.db.session import get_db
-from backend.app.services.inventory_service import InventoryService
+from app.core.security import require_permission
+from app.db.session import get_db
+from app.services.inventory_service import InventoryService
 
 router = APIRouter()
 

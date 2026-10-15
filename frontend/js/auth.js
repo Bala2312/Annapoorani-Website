@@ -1,60 +1,190 @@
 document.addEventListener('DOMContentLoaded', () => {
   const form = document.querySelector('#loginForm');
+  const signupForm = document.querySelector('#signupForm');
   const statusEl = document.querySelector('#loginStatus');
+  const signupStatusEl = document.querySelector('#signupStatus');
   const usernameInput = document.querySelector('#usernameInput');
   const passwordInput = document.querySelector('#passwordInput');
+  const toggleButton = document.querySelector('#toggleAuthMode');
+  const authTitle = document.querySelector('#authTitle');
+  const authSubtitle = document.querySelector('#authSubtitle');
 
-  if (!form) return;
-
-  const setStatus = (message, variant = 'info') => {
-    if (!statusEl) return;
-    statusEl.textContent = message;
-    statusEl.className = `login-status alert alert-${variant} ${message ? '' : 'd-none'}`;
+  const setStatus = (element, message, variant = 'info') => {
+    if (!element) return;
+    element.textContent = message;
+    element.className = `login-status alert alert-${variant} ${message ? '' : 'd-none'}`;
     if (!message) {
-      statusEl.classList.add('d-none');
+      element.classList.add('d-none');
     }
   };
 
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const username = usernameInput.value.trim();
-    const password = passwordInput.value;
+  const switchMode = (showSignup) => {
+    if (form) form.classList.toggle('d-none', showSignup);
+    if (signupForm) signupForm.classList.toggle('d-none', !showSignup);
+    if (authTitle) authTitle.textContent = showSignup ? 'Create account' : 'Welcome back';
+    if (authSubtitle) authSubtitle.textContent = showSignup ? 'Register for kitchen access' : 'Kitchen operations access';
+    if (toggleButton) toggleButton.textContent = showSignup ? 'Login' : 'Sign Up';
+    setStatus(statusEl, '');
+    setStatus(signupStatusEl, '');
+  };
 
-    if (!username || !password) {
-      setStatus('Please enter your username and password.', 'warning');
-      return;
-    }
+  if (toggleButton) {
+    toggleButton.addEventListener('click', () => {
+      const signupVisible = signupForm && !signupForm.classList.contains('d-none');
+      switchMode(!signupVisible);
+    });
+  }
 
-    const submitButton = form.querySelector('button[type="submit"]');
-    const originalText = submitButton.textContent;
-    submitButton.disabled = true;
-    submitButton.classList.add('btn-spinner');
-    submitButton.textContent = '';
-    setStatus('Signing in…', 'info');
+  if (form) {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const username = usernameInput.value.trim();
+      const password = passwordInput.value;
 
-    try {
-      const result = await window.api.apiRequest('/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      });
-
-      if (result && result.access_token) {
-        window.api.setAuthToken(result.access_token);
-        localStorage.setItem('ck_user', JSON.stringify(result.user || { username }));
-        window.ui.showToast('Signed in successfully.', 'success');
-        window.location.href = '/pages/dashboard.html';
+      if (!username || !password) {
+        setStatus(statusEl, 'Please enter your username and password.', 'warning');
         return;
       }
 
-      throw new Error('Unable to sign in. Please try again.');
-    } catch (error) {
-      const message = window.ui.sanitizeUserError(error, 'Unable to sign in. Please try again.');
-      setStatus(message, 'danger');
-      window.ui.showToast(message, 'error');
-    } finally {
-      submitButton.disabled = false;
-      submitButton.classList.remove('btn-spinner');
-      submitButton.textContent = originalText;
-    }
-  });
+      const submitButton = form.querySelector('button[type="submit"]');
+      const originalText = submitButton.textContent;
+      submitButton.disabled = true;
+      submitButton.classList.add('btn-spinner');
+      submitButton.textContent = '';
+      setStatus(statusEl, 'Signing in…', 'info');
+
+      try {
+        const result = await window.api.apiRequest('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
+        });
+
+        if (result && result.access_token) {
+          window.api.setAuthToken(result.access_token);
+          localStorage.setItem('ck_user', JSON.stringify(result.user || { username }));
+          const redirectPath = window.api.getRedirectAfterLogin('/pages/dashboard.html');
+          localStorage.removeItem('redirect_after_login');
+          window.ui.showToast('Signed in successfully.', 'success');
+          window.location.href = redirectPath;
+          return;
+        }
+
+        throw new Error('Unable to sign in. Please try again.');
+      } catch (error) {
+        const message = window.ui.sanitizeUserError(error, 'Unable to sign in. Please try again.');
+        setStatus(statusEl, message, 'danger');
+        window.ui.showToast(message, 'error');
+      } finally {
+        submitButton.disabled = false;
+        submitButton.classList.remove('btn-spinner');
+        submitButton.textContent = originalText;
+      }
+    });
+  }
+
+  if (signupForm) {
+    const sendOtpButton = document.querySelector('#sendOtpButton');
+
+    sendOtpButton.addEventListener('click', async () => {
+      const mobile = document.querySelector('#signupMobile').value.trim();
+      if (!mobile) {
+        setStatus(signupStatusEl, 'Please enter a mobile number before requesting OTP.', 'warning');
+        return;
+      }
+
+      sendOtpButton.disabled = true;
+      sendOtpButton.textContent = 'Sending…';
+      setStatus(signupStatusEl, 'Sending OTP…', 'info');
+
+      try {
+        const result = await window.api.apiRequest('/auth/send-otp', {
+          method: 'POST',
+          body: JSON.stringify({ mobile_number: mobile }),
+        });
+
+        if (result && result.status === 'sent') {
+          const otpHint = result.dev_otp || result.debug_otp || 'Use the OTP from your SMS or mock provider.';
+          setStatus(signupStatusEl, `OTP sent. ${otpHint ? `Code: ${otpHint}` : 'Check your mobile device.'}`, 'success');
+          document.querySelector('#signupOtp').focus();
+          return;
+        }
+
+        if (result && result.status === 'config_required') {
+          throw new Error(result.message || 'SMS provider is not configured.');
+        }
+
+        throw new Error('Unable to send OTP.');
+      } catch (error) {
+        const message = window.ui.sanitizeUserError(error, 'Unable to send OTP. Please check the mobile number and provider configuration.');
+        setStatus(signupStatusEl, message, 'danger');
+      } finally {
+        sendOtpButton.disabled = false;
+        sendOtpButton.textContent = 'Send OTP';
+      }
+    });
+
+    signupForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fullName = document.querySelector('#signupName').value.trim();
+      const username = document.querySelector('#signupUsername').value.trim();
+      const mobile = document.querySelector('#signupMobile').value.trim();
+      const email = document.querySelector('#signupEmail').value.trim();
+      const password = document.querySelector('#signupPassword').value;
+      const otp = document.querySelector('#signupOtp').value.trim();
+
+      if (!fullName || !username || !mobile || !email || !password) {
+        setStatus(signupStatusEl, 'Please complete all sign-up fields.', 'warning');
+        return;
+      }
+      if (password.length < 8) {
+        setStatus(signupStatusEl, 'Password must be at least 8 characters long.', 'warning');
+        return;
+      }
+      if (!email.includes('@')) {
+        setStatus(signupStatusEl, 'Please enter a valid email address.', 'warning');
+        return;
+      }
+      if (!otp) {
+        setStatus(signupStatusEl, 'Please request and enter an OTP before creating the account.', 'warning');
+        return;
+      }
+
+      const submitButton = signupForm.querySelector('button[type="submit"]');
+      const originalText = submitButton.textContent;
+      submitButton.disabled = true;
+      submitButton.textContent = 'Creating…';
+      setStatus(signupStatusEl, 'Creating your account…', 'info');
+
+      try {
+        const result = await window.api.apiRequest('/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            full_name: fullName,
+            username,
+            mobile_number: mobile,
+            email,
+            password,
+            otp,
+          }),
+        });
+
+        if (result && result.user) {
+          setStatus(signupStatusEl, 'Account created successfully. You can sign in now.', 'success');
+          signupForm.reset();
+          switchMode(false);
+          if (usernameInput) usernameInput.value = result.user.username || username;
+          if (passwordInput) passwordInput.focus();
+          return;
+        }
+        throw new Error('Unable to create account.');
+      } catch (error) {
+        const message = window.ui.sanitizeUserError(error, 'Unable to create account. Please try again.');
+        setStatus(signupStatusEl, message, 'danger');
+        window.ui.showToast(message, 'error');
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = originalText;
+      }
+    });
+  }
 });

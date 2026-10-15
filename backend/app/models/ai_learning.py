@@ -1,9 +1,10 @@
+from datetime import datetime, timezone
 from datetime import datetime
 
 from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.app.db.base import Base
+from app.db.base import Base
 
 
 class ForecastResult(Base):
@@ -18,7 +19,7 @@ class ForecastResult(Base):
     suggested_purchase_qty: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     actual_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     model_name: Mapped[str] = mapped_column(String(100), default="demand_forecast", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class ModelUpdateLog(Base):
@@ -32,7 +33,7 @@ class ModelUpdateLog(Base):
     metric_value: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     status: Mapped[str] = mapped_column(String(50), default="ok", nullable=False)
     details: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class LearningObservation(Base):
@@ -48,7 +49,7 @@ class LearningObservation(Base):
     actual_value: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     error: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     details: Mapped[str] = mapped_column(Text, default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class IngredientLearningSignal(Base):
@@ -61,4 +62,4 @@ class IngredientLearningSignal(Base):
     actual_waste_quantity: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     difference: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     source_text: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)

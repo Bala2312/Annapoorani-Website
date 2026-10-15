@@ -1,22 +1,32 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from typing import List, Optional
 
-from backend.app.core.security import require_permission
-from backend.app.db.session import get_db
-from backend.app.services.order_service import OrderService
-from backend.app.services.production_service import ProductionService
+from app.core.security import get_current_user, require_permission
+from app.db.session import get_db
+from app.services.order_service import OrderService
+from app.services.production_service import ProductionService
 
 router = APIRouter()
+
+
+class OrderItemInput(BaseModel):
+    dish_id: int
+    quantity: int = Field(default=1, ge=1)
+    notes: str = ""
 
 
 class OrderCreateRequest(BaseModel):
     daily_menu_id: int
     user_id: int
-    dish_id: int
-    quantity: int = Field(default=1, ge=1)
     customer_name: str = ""
     notes: str = ""
+    # New format: items array
+    items: List[OrderItemInput] = Field(default_factory=list)
+    # Backward compatibility: single item fields
+    dish_id: Optional[int] = None
+    quantity: int = 1
 
 
 class OrderItemRequest(BaseModel):
@@ -34,18 +44,40 @@ def service_orders(daily_menu_id: int, db: Session = Depends(get_db), _: object 
     return {"orders": OrderService.list_service_orders(db, daily_menu_id)}
 
 
-@router.post("")
-def create_order(payload: OrderCreateRequest, db: Session = Depends(get_db), _: object = Depends(require_permission("orders"))):
+@router.post("/predict")
+def predict_ingredients(payload: LockRequest, db: Session = Depends(get_db), _: object = Depends(require_permission("orders"))):
     try:
-        order = OrderService.create_order(
-            db,
-            daily_menu_id=payload.daily_menu_id,
-            user_id=payload.user_id,
-            dish_id=payload.dish_id,
-            quantity=payload.quantity,
-            customer_name=payload.customer_name,
-            notes=payload.notes,
-        )
+        return ProductionService.predict_ingredient_requirements(db, payload.daily_menu_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("")
+def create_order(payload: OrderCreateRequest, db: Session = Depends(get_db), current_user=Depends(get_current_user), _: object = Depends(require_permission("orders"))):
+    try:
+        # If items provided, use multi-item create; otherwise fall back to single item for backward compat
+        if payload.items and len(payload.items) > 0:
+            order = OrderService.create_order_with_items(
+                db,
+                daily_menu_id=payload.daily_menu_id,
+                user_id=current_user.id,
+                customer_name=payload.customer_name,
+                notes=payload.notes,
+                items=[{"dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes} for item in payload.items]
+            )
+        else:
+            # Backward compatibility - requires dish_id and quantity in request
+            if payload.dish_id is None:
+                raise ValueError("Either items array or dish_id must be provided")
+            order = OrderService.create_order(
+                db,
+                daily_menu_id=payload.daily_menu_id,
+                user_id=current_user.id,
+                dish_id=payload.dish_id,
+                quantity=payload.quantity,
+                customer_name=payload.customer_name,
+                notes=payload.notes,
+            )
         return {"message": "Order created", "order_id": order.id, "status": order.status}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -73,6 +105,15 @@ def lock_order(order_id: int, db: Session = Depends(get_db), _: object = Depends
 def lock_orders(payload: LockRequest, db: Session = Depends(get_db), _: object = Depends(require_permission("orders"))):
     try:
         result = ProductionService.lock_and_allocate_service(db, payload.daily_menu_id)
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/unlock")
+def unlock_orders(payload: LockRequest, db: Session = Depends(get_db), _: object = Depends(require_permission("orders"))):
+    try:
+        result = OrderService.unlock_service_orders(db, payload.daily_menu_id)
         return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

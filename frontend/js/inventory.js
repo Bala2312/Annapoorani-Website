@@ -2,6 +2,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const form = document.querySelector('#purchaseForm');
   const tableBody = document.querySelector('#inventoryTableBody');
   const status = document.querySelector('#inventoryStatus');
+  const stockAlertsContainer = document.querySelector('#stockAlertsContainer');
   const submitButton = form ? form.querySelector('button[type="submit"]') : null;
   let ingredientCatalog = [];
 
@@ -93,6 +94,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (!items.length) {
         tableBody.innerHTML = '<tr><td colspan="5"><div class="empty-state small">No inventory records available yet. Continue purchasing to build stock visibility.</div></td></tr>';
+        if (stockAlertsContainer) {
+          stockAlertsContainer.classList.add('d-none');
+          stockAlertsContainer.innerHTML = 'No stock alerts at this time.';
+        }
         return;
       }
 
@@ -105,9 +110,30 @@ document.addEventListener('DOMContentLoaded', async () => {
           <td><span class="status-badge ${item.status === 'low' ? 'status-warning' : 'status-success'}">${item.status === 'low' ? 'Low' : 'Healthy'}</span></td>
         </tr>
       `).join('');
+
+      // Update stock alerts
+      if (stockAlertsContainer) {
+        const lowStockItems = items.filter(item => item.status === 'low');
+        if (lowStockItems.length) {
+          stockAlertsContainer.classList.remove('d-none');
+          stockAlertsContainer.innerHTML = `
+            <strong>Stock Alerts:</strong>
+            <ul class="mb-0 list-inline">
+              ${lowStockItems.map(item => `<li class="list-inline-item me-2">${item.name} (${Number(item.on_hand).toFixed(2)} ${item.unit || ''})</li>`).join('')}
+            </ul>
+          `;
+        } else {
+          stockAlertsContainer.classList.add('d-none');
+          stockAlertsContainer.innerHTML = 'No stock alerts at this time.';
+        }
+      }
     } catch (error) {
       const message = window.ui.sanitizeUserError(error, 'Unable to load inventory. Please try again.');
       tableBody.innerHTML = `<tr><td colspan="5"><div class="empty-state small text-warning">${message}</div></td></tr>`;
+      if (stockAlertsContainer) {
+        stockAlertsContainer.classList.add('d-none');
+        stockAlertsContainer.innerHTML = 'Unable to load stock alerts.';
+      }
     }
   }
 

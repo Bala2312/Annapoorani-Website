@@ -1,16 +1,16 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from backend.app.models.ingredient import Ingredient
-from backend.app.models.inventory import MarketPrice, StockBatch
-from backend.app.models.menu import DailyMenu
-from backend.app.models.production import ProductionBatch, StockConsumption
-from backend.app.models.reconciliation import ServiceReconciliation
-from backend.app.services.audit_service import AuditService
-from backend.app.services.notification_service import NotificationService
-from backend.app.services.sop_service import SOPService
+from app.models.ingredient import Ingredient
+from app.models.inventory import MarketPrice, StockBatch
+from app.models.menu import DailyMenu
+from app.models.production import ProductionBatch, StockConsumption
+from app.models.reconciliation import ServiceReconciliation
+from app.services.audit_service import AuditService
+from app.services.notification_service import NotificationService
+from app.services.sop_service import SOPService
 
 
 class ReconciliationService:
@@ -62,6 +62,20 @@ class ReconciliationService:
     def get_service_summary(db: Session, daily_menu_id: int):
         row = db.query(ServiceReconciliation).filter(ServiceReconciliation.daily_menu_id == daily_menu_id).first()
         if row is None:
+            # Check if there are any production batches for this menu
+            batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == daily_menu_id).all()
+            if not batches:
+                # No production batches, return a default summary
+                return {
+                    "id": None,
+                    "daily_menu_id": daily_menu_id,
+                    "total_raw_material_used": 0.0,
+                    "total_cost": 0.0,
+                    "market_cost": 0.0,
+                    "status": "pending",
+                    "reconciled_at": None,
+                }
+            # Otherwise, create reconciliation via reconcile_service
             return ReconciliationService.reconcile_service(db, daily_menu_id)
         return {
             "id": row.id,
@@ -115,7 +129,7 @@ class ReconciliationService:
                 total_cost=float(total_cost),
                 market_cost=float(market_cost),
                 status="reconciled",
-                reconciled_at=datetime.utcnow(),
+                reconciled_at=datetime.now(timezone.utc),
             )
             db.add(reconciliation)
         else:
@@ -123,7 +137,7 @@ class ReconciliationService:
             reconciliation.total_cost = float(total_cost)
             reconciliation.market_cost = float(market_cost)
             reconciliation.status = "reconciled"
-            reconciliation.reconciled_at = datetime.utcnow()
+            reconciliation.reconciled_at = datetime.now(timezone.utc)
 
         for batch in batches:
             if batch.status in {"yield_recorded", "reconciled"}:
