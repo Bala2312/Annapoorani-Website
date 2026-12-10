@@ -24,7 +24,38 @@ class DashboardService:
         if menu is None:
             menu = db.query(DailyMenu).order_by(DailyMenu.service_date.desc(), DailyMenu.id.desc()).first()
         if menu is None:
-            raise ValueError("No daily menu found.")
+            return {
+                "service": None,
+                "daily_menu_id": None,
+                "orders": 0,
+                "total_orders": 0,
+                "planned_dishes": [],
+                "production_batches": [],
+                "inventory_allocation_status": "unavailable",
+                "to_use": [],
+                "post_cooking_variance": [],
+                "service_status": {
+                    "order_status": "closed",
+                    "production_status": "pending",
+                    "chef_log_status": "missing",
+                    "reconciliation_status": "pending",
+                },
+                "eod_status": {
+                    "ready": False,
+                    "errors": ["Open a service before generating the daily summary."],
+                    "warnings": [],
+                    "missing_yield_entries": [],
+                    "unreconciled_services": [],
+                },
+                "status": "pending",
+                "summary": {
+                    "total_orders": 0,
+                    "batches": 0,
+                    "yield_logged": 0,
+                    "waste_total": 0.0,
+                    "reconciled": False,
+                },
+            }
 
         total_orders = sum(item.quantity for order in menu.orders for item in order.items)
         batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == menu.id).all()
@@ -47,17 +78,17 @@ class DashboardService:
         # Get ML predictions if menu is locked
         predicted_quantities = {}
         if menu and menu.status == "locked":
-            try:
-                prediction_result = ProductionService.predict_ingredient_requirements(db, menu.id)
-                for pred in prediction_result.get("predictions", []):
-                    predicted_quantities[pred["ingredient_id"]] = {
-                        "predicted_quantity": pred["predicted_quantity"],
-                        "correction_factor": pred["correction_factor"],
-                        "status": pred["status"],
-                        "source": pred["source"],
-                    }
-            except Exception:
-                pass  # ML predictions optional
+            prediction_result = ProductionService.predict_ingredient_requirements(db, menu.id)
+            for pred in prediction_result.get("predictions", []):
+                predicted_quantities[pred["ingredient_id"]] = {
+                    "predicted_quantity": pred["predicted_quantity"],
+                    "available_quantity": pred["available_quantity"],
+                    "recommended_use_quantity": pred["recommended_use_quantity"],
+                    "shortage_quantity": pred["shortage_quantity"],
+                    "correction_factor": pred["correction_factor"],
+                    "status": pred["status"],
+                    "source": pred["source"],
+                }
 
         to_use = []
         requirement_rows = ProductionService.aggregate_requirements_for_service(db, menu.id)["ingredients"] if menu else []
@@ -67,12 +98,10 @@ class DashboardService:
                 if not ingredient:
                     continue
                 required_quantity = float(requirement["required_quantity"])
-                available_quantity = float(ingredient.current_stock or 0.0)
-                shortage_quantity = max(0.0, required_quantity - available_quantity)
-
-                # Add predicted quantity if available
                 pred_info = predicted_quantities.get(ingredient.id, {})
+                available_quantity = pred_info.get("available_quantity", float(ingredient.current_stock or 0.0))
                 predicted_quantity = pred_info.get("predicted_quantity", required_quantity)
+                shortage_quantity = pred_info.get("shortage_quantity", max(0.0, required_quantity - available_quantity))
                 predicted_shortage = max(0.0, predicted_quantity - available_quantity)
 
                 to_use.append(
@@ -82,7 +111,7 @@ class DashboardService:
                         "theoretical_quantity": required_quantity,
                         "predicted_quantity": predicted_quantity,
                         "available_quantity": available_quantity,
-                        "allocated_quantity": min(required_quantity, available_quantity),
+                        "allocated_quantity": pred_info.get("recommended_use_quantity", min(required_quantity, available_quantity)),
                         "shortage_quantity": shortage_quantity,
                         "predicted_shortage_quantity": predicted_shortage,
                         "allocation_status": "shortage" if shortage_quantity > 0 else "ready",
@@ -98,11 +127,10 @@ class DashboardService:
                     if not ingredient:
                         continue
                     allocated = float(row.quantity_allocated or 0.0)
-                    available = float(ingredient.current_stock or 0.0)
-                    shortage = max(0.0, allocated - available)
-
                     pred_info = predicted_quantities.get(ingredient.id, {})
+                    available = pred_info.get("available_quantity", float(ingredient.current_stock or 0.0))
                     predicted_quantity = pred_info.get("predicted_quantity", allocated)
+                    shortage = pred_info.get("shortage_quantity", max(0.0, allocated - available))
                     predicted_shortage = max(0.0, predicted_quantity - available)
 
                     to_use.append(
@@ -112,7 +140,7 @@ class DashboardService:
                             "theoretical_quantity": allocated,
                             "predicted_quantity": predicted_quantity,
                             "available_quantity": available,
-                            "allocated_quantity": min(allocated, available),
+                            "allocated_quantity": pred_info.get("recommended_use_quantity", min(allocated, available)),
                             "shortage_quantity": shortage,
                             "predicted_shortage_quantity": predicted_shortage,
                             "allocation_status": "shortage" if shortage > 0 else "ready",
@@ -144,6 +172,7 @@ class DashboardService:
             "service": menu.meal_service,
             "daily_menu_id": menu.id,
             "orders": total_orders,
+            "total_orders": total_orders,
             "planned_dishes": [
                 {"dish_id": batch.dish_id, "planned_quantity": batch.planned_quantity, "status": batch.status}
                 for batch in batches

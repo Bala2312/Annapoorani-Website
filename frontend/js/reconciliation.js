@@ -5,43 +5,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function loadReconciliations() {
     try {
-      const menuData = await window.api.apiRequest('/menu/today');
-      const menus = menuData.menu || [];
-
-      if (!menus.length) {
-        tableBody.innerHTML = '<tr><td colspan="8" class="text-center">No services found</td></tr>';
-        return;
-      }
-
-      const rows = [];
-      for (const menu of menus) {
-        try {
-          const recon = await window.api.apiRequest(`/reconciliation/service/${menu.menu_id}`);
-          if (recon && recon.id) {
-            const actualCost = Number(recon.total_cost || 0);
-            const marketCost = Number(recon.market_cost || 0);
-            const variance = actualCost - marketCost;
-            const variancePercent = marketCost > 0 ? ((variance / marketCost) * 100).toFixed(1) : 0;
-            const varianceClass = variance > 0 ? 'text-danger' : variance < 0 ? 'text-success' : 'text-secondary';
-
-            rows.push({
-              ...recon,
-              service_date: menu.service_date,
-              meal_service: menu.meal_service,
-              variance,
-              variancePercent,
-              varianceClass
-            });
-          }
-        } catch (error) {
-          console.log(`Service ${menu.menu_id} not reconciled yet`);
-        }
-      }
-
-      if (!rows.length) {
+      const data = await window.api.apiRequest('/reconciliation/service');
+      const reconciliations = data.reconciliations || [];
+      if (!reconciliations.length) {
         tableBody.innerHTML = '<tr><td colspan="8" class="text-center">No reconciliations available yet</td></tr>';
         return;
       }
+
+      const rows = reconciliations.map((recon) => {
+        const actualCost = Number(recon.total_cost || 0);
+        const marketCost = Number(recon.market_cost || 0);
+        const variance = actualCost - marketCost;
+        const variancePercent = marketCost > 0 ? ((variance / marketCost) * 100).toFixed(1) : 0;
+        const varianceClass = variance > 0 ? 'text-danger' : variance < 0 ? 'text-success' : 'text-secondary';
+        return { ...recon, variance, variancePercent, varianceClass };
+      });
 
       tableBody.innerHTML = rows.map(recon => `
         <tr>

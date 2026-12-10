@@ -4,6 +4,8 @@ from sqlalchemy.orm import Session
 
 from app.core.security import require_permission
 from app.db.session import get_db
+from app.models.dish import Dish
+from app.models.production import ProductionBatch
 from app.services.production_service import ProductionService
 
 router = APIRouter()
@@ -19,27 +21,28 @@ class AllocationRequest(BaseModel):
 
 @router.get("/batches/{daily_menu_id}")
 def production_batches(daily_menu_id: int, db: Session = Depends(get_db), _: object = Depends(require_permission("production"))):
-    try:
-        from app.models.production import ProductionBatch
-        from app.models.dish import Dish
-
-        batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == daily_menu_id).all()
-        return {
-            "batches": [
-                {
-                    "batch_id": batch.id,
-                    "daily_menu_id": batch.daily_menu_id,
-                    "dish_id": batch.dish_id,
-                    "dish_name": db.query(Dish).filter(Dish.id == batch.dish_id).first().name if db.query(Dish).filter(Dish.id == batch.dish_id).first() else "Unknown",
-                    "planned_quantity": float(batch.planned_quantity),
-                    "actual_quantity": float(batch.actual_quantity) if batch.actual_quantity else None,
-                    "status": batch.status,
-                }
-                for batch in batches
-            ]
-        }
-    except Exception as exc:
-        return {"batches": []}
+    batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == daily_menu_id).all()
+    dish_names = {}
+    if batches:
+        dish_names = dict(
+            db.query(Dish.id, Dish.name)
+            .filter(Dish.id.in_([batch.dish_id for batch in batches]))
+            .all()
+        )
+    return {
+        "batches": [
+            {
+                "batch_id": batch.id,
+                "daily_menu_id": batch.daily_menu_id,
+                "dish_id": batch.dish_id,
+                "dish_name": dish_names.get(batch.dish_id, "Unknown"),
+                "planned_quantity": float(batch.planned_quantity),
+                "actual_quantity": float(batch.actual_quantity) if batch.actual_quantity else None,
+                "status": batch.status,
+            }
+            for batch in batches
+        ]
+    }
 
 
 @router.post("/allocate")

@@ -1,4 +1,3 @@
-from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -25,7 +24,6 @@ from app.db.database import engine
 from app.db.session import SessionLocal
 from app.models.dish import Dish
 from app.models.ingredient import Ingredient
-from app.models.menu import DailyMenu, DailyMenuItem
 
 app = FastAPI(
     title="Cloud Kitchen Inventory & AI Management System",
@@ -86,15 +84,6 @@ def seed_reference_data() -> None:
             gravy = Dish(code="CURRY_GRAVY", name="Paneer Curry", description="Chef special curry")
             db.add_all([biryani, gravy])
             db.flush()
-
-            today = date.today()
-            existing_menu = db.query(DailyMenu).filter(DailyMenu.service_date == today, DailyMenu.meal_service == "lunch").first()
-            if existing_menu is None:
-                menu = DailyMenu(service_date=today, meal_service="lunch", status="published")
-                db.add(menu)
-                db.flush()
-                db.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=biryani.id, display_order=1))
-                db.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=gravy.id, display_order=2))
 
         db.commit()
     finally:

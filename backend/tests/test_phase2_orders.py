@@ -59,7 +59,7 @@ def create_user_with_role(db):
 
 
 def create_daily_menu_with_dish(db, meal_service="lunch"):
-    menu = DailyMenu(service_date=date.today(), meal_service=meal_service, status="draft")
+    menu = DailyMenu(service_date=date.today(), meal_service=meal_service, status="published")
     db.add(menu)
     db.flush()
     return menu
@@ -209,3 +209,19 @@ def test_circular_combo_rejected_and_status_transition_validation(db_session):
     db_session.commit()
     with pytest.raises(ValueError):
         ProductionService.set_batch_status(db_session, batch.id, "planned")
+
+
+def test_sop_expansion_uses_only_the_latest_recipe_version(db_session):
+    tomato = Ingredient(code="TOMATO", name="Tomato", unit="kg", category="vegetable", current_stock=10, reorder_threshold=2)
+    dish = Dish(code="VERSIONED", name="Versioned Dish", description="recipe history", is_combo=False, is_active=True)
+    db_session.add_all([tomato, dish])
+    db_session.flush()
+    db_session.add_all([
+        RecipeSOP(dish_id=dish.id, ingredient_id=tomato.id, quantity_per_base_unit=0.25, base_unit_count=1, version_number=1),
+        RecipeSOP(dish_id=dish.id, ingredient_id=tomato.id, quantity_per_base_unit=0.5, base_unit_count=1, version_number=2),
+    ])
+    db_session.commit()
+
+    requirements = SOPService.expand_dish_requirements(db_session, dish.id, order_quantity=2)
+
+    assert requirements[tomato.id] == 1.0

@@ -8,139 +8,186 @@ document.addEventListener('DOMContentLoaded', async () => {
   const ingredientPredictionEl = document.querySelector('#ingredientPrediction');
   const orderStatusEl = document.querySelector('#orderStatus');
   const lockOrdersBtn = document.querySelector('#lockOrders');
-  const unlockOrdersBtn = document.querySelector('#unlockOrders');
   const predictIngredientsBtn = document.querySelector('#predictIngredients');
+  const menuDishListEl = document.querySelector('#menuDishList');
+  const menuStatusEl = document.querySelector('#menuStatus');
+  const openServiceBtn = document.querySelector('#openService');
   const addToOrderBtn = document.querySelector('#addToOrder');
   const orderForm = document.querySelector('#orderForm');
 
   let activeMenu = null;
+  let allDishes = [];
+  let selectedMenuDishIds = new Set();
+  let loadedMenuId = null;
   let draftOrder = null; // Stores items before creating order
   let lastLoadedOrders = []; // Cache of last loaded backend orders
+
+  function escapeHtml(value = '') {
+    return String(value).replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[character]);
+  }
+
+  function renderMenuDishOptions(locked = false) {
+    menuDishListEl.innerHTML = allDishes.length ? allDishes.map((dish) => `
+      <div class="col-md-6">
+        <label class="form-check border rounded p-3 w-100">
+          <input class="form-check-input menu-dish-option me-2" type="checkbox" value="${dish.id}" ${selectedMenuDishIds.has(Number(dish.id)) ? 'checked' : ''} ${locked || !dish.has_sop ? 'disabled' : ''}>
+          <span class="form-check-label">${escapeHtml(dish.name)} <small class="text-muted">${escapeHtml(dish.code)}${dish.is_combo ? ' · Combo' : ''}${dish.has_sop ? '' : ' · Add SOP first'}</small></span>
+        </label>
+      </div>
+    `).join('') : '<p class="text-muted mb-0">Create dishes and SOPs before opening a service.</p>';
+    openServiceBtn.disabled = locked || !Array.from(selectedMenuDishIds)
+      .some((id) => allDishes.some((dish) => dish.id === id && dish.has_sop));
+  }
 
   async function loadDishes() {
     try {
       const dishesData = await window.api.apiRequest('/sop/dishes');
-      const dishes = dishesData.dishes || [];
-      dishSelect.innerHTML = dishes.map(dish =>
-        `<option value="${dish.id}">${dish.name} (${dish.code}${dish.is_combo ? ' [Combo]' : ''})</option>`
-      ).join('');
+      allDishes = dishesData.dishes || [];
+      renderMenuDishOptions(activeMenu?.status === 'locked');
+      populateOrderDishSelect();
     } catch (error) {
       dishSelect.innerHTML = '<option value="">Failed to load dishes</option>';
+      menuStatusEl.textContent = window.ui.sanitizeUserError(error, 'Unable to load dishes.');
     }
+  }
+
+  function populateOrderDishSelect() {
+    const activeDishIds = new Set((activeMenu?.menu || []).map((item) => Number(item.dish_id)));
+    const availableDishes = allDishes.filter((dish) => activeDishIds.has(Number(dish.id)));
+    dishSelect.innerHTML = availableDishes.map((dish) =>
+      `<option value="${dish.id}">${escapeHtml(dish.name)} (${escapeHtml(dish.code)})</option>`
+    ).join('');
+    if (!availableDishes.length) {
+      dishSelect.innerHTML = '<option value="">Open a menu first</option>';
+    }
+  }
+  function renderIngredientPrediction(data) {
+    const predictions = data.predictions || [];
+    if (!predictions.length) {
+      ingredientPredictionEl.innerHTML = `<div class="alert alert-warning">${escapeHtml(data.message || 'No SOP-based ingredient requirements are available.')}</div>`;
+      return;
+    }
+
+    ingredientPredictionEl.innerHTML = `
+      <div class="alert alert-info">
+        <h6 class="mb-2">Ingredient pull list · ${escapeHtml(data.status || 'baseline')}</h6>
+        <div class="table-responsive">
+          <table class="table table-sm mb-1">
+            <thead><tr><th>Ingredient</th><th>Predicted</th><th>In stock</th><th>Use</th><th>Shortage</th></tr></thead>
+            <tbody>${predictions.map((item) => `
+              <tr>
+                <td>${escapeHtml(item.ingredient_name)} <small>${escapeHtml(item.unit)}</small></td>
+                <td>${Number(item.predicted_quantity).toFixed(2)}</td>
+                <td>${Number(item.available_quantity).toFixed(2)}</td>
+                <td>${Number(item.recommended_use_quantity).toFixed(2)}</td>
+                <td>${Number(item.shortage_quantity).toFixed(2)}</td>
+              </tr>
+            `).join('')}</tbody>
+          </table>
+        </div>
+        <small>${escapeHtml(data.message || 'Quantities use the saved SOP and locked orders. The ML model is only used when trained data is available.')}</small>
+      </div>
+    `;
   }
 
   async function loadOrders() {
     try {
+      const currentSelections = Array.from(menuDishListEl.querySelectorAll('.menu-dish-option:checked'))
+        .map((input) => Number(input.value));
+      if (menuDishListEl.querySelectorAll('.menu-dish-option').length) {
+        selectedMenuDishIds = new Set(currentSelections);
+      }
+
       const menuData = await window.api.apiRequest('/menu/today');
       const menus = menuData.menu || [];
+      const nextMenu = menus.length ? {
+        ...menus[0],
+        menu: menus.map((item) => ({ dish_id: item.dish_id, dish_name: item.dish_name, status: item.status })),
+      } : null;
 
-      if (!menus.length) {
-        serviceMetaEl.textContent = 'No active menu for today';
+      if ((nextMenu?.menu_id ?? null) !== loadedMenuId) {
+        selectedMenuDishIds = new Set((nextMenu?.menu || []).map((item) => Number(item.dish_id)));
+        loadedMenuId = nextMenu?.menu_id ?? null;
+      }
+      activeMenu = nextMenu;
+      renderMenuDishOptions(activeMenu?.status === 'locked');
+      populateOrderDishSelect();
+
+      if (!activeMenu) {
+        menuStatusEl.textContent = 'Service closed · choose dishes with saved SOPs, then open the service.';
+        serviceMetaEl.textContent = 'No service is open for today.';
         orderListEl.innerHTML = '<li class="list-group-item">No orders</li>';
         ingredientPredictionEl.innerHTML = '';
         lastLoadedOrders = [];
+        openServiceBtn.disabled = !menuDishListEl.querySelector('.menu-dish-option:checked');
+        lockOrdersBtn.disabled = true;
+        predictIngredientsBtn.style.display = 'none';
+        orderForm.querySelectorAll('input, select, textarea, button').forEach((control) => { control.disabled = true; });
         return;
       }
 
-      activeMenu = menus[0];
+      menuStatusEl.textContent = activeMenu.status === 'locked'
+        ? 'Service locked · customers can no longer place orders.'
+        : 'Service open · customers can place orders until you lock it.';
       serviceMetaEl.textContent = `Service: ${activeMenu.meal_service} | Date: ${activeMenu.service_date}`;
+      openServiceBtn.disabled = activeMenu.status === 'locked';
+      orderForm.querySelectorAll('input, select, textarea, button').forEach((control) => {
+        control.disabled = activeMenu.status !== 'published';
+      });
+      lockOrdersBtn.disabled = activeMenu.status === 'locked';
+      lockOrdersBtn.textContent = activeMenu.status === 'locked' ? 'Locked' : 'Lock Service';
+      predictIngredientsBtn.style.display = activeMenu.status === 'locked' ? 'inline-block' : 'none';
 
       const ordersData = await window.api.apiRequest(`/orders/service/${activeMenu.menu_id}`);
       const orders = ordersData.orders || [];
-      lastLoadedOrders = orders; // Cache the orders
-
-      // Combine backend orders with draft items for display
+      lastLoadedOrders = orders;
       const displayOrders = [...orders];
       if (draftOrder && draftOrder.items.length) {
-        // Add draft items as a pseudo-order for display
         displayOrders.unshift({
           id: 'draft',
           customer_name: draftOrder.customer_name || 'Walk-in',
-          notes: draftOrder.notes,
-          items: draftOrder.items.map(item => ({
-            dish_id: item.dish_id,
-            quantity: item.quantity,
-            notes: item.notes || ''
-          })),
+          items: draftOrder.items.map((item) => ({ dish_id: item.dish_id, quantity: item.quantity })),
           status: 'Draft',
-          placed_at: new Date().toISOString()
+          placed_at: new Date().toISOString(),
         });
       }
 
-      if (!displayOrders.length) {
-        orderListEl.innerHTML = '<li class="list-group-item">No orders yet for this service</li>';
-        ingredientPredictionEl.innerHTML = '';
-        return;
-      }
+      orderListEl.innerHTML = displayOrders.length ? displayOrders.map((order) => `
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          <div>
+            <div><strong>Customer:</strong> ${escapeHtml(order.customer_name || 'Guest')}</div>
+            ${order.customer_phone ? `<div class="small text-muted">${escapeHtml(order.customer_phone)}</div>` : ''}
+            <div class="text-muted">${(order.items || []).map((item) =>
+              `${item.quantity}x ${escapeHtml(item.dish_name || `Dish ${item.dish_id}`)}`
+            ).join(', ') || 'No items'}</div>
+            <small class="text-muted">Status: ${escapeHtml(order.status)}</small>
+          </div>
+          <span class="badge bg-secondary">${escapeHtml(order.status)}</span>
+        </li>
+      `).join('') : '<li class="list-group-item">No orders yet for this service</li>';
 
-      // Show orders (including draft pseudo-order)
-      orderListEl.innerHTML = displayOrders.map(order => {
-        // Handle draft pseudo-order differently
-        if (order.id === 'draft') {
-          return `
-            <li class="list-group-item d-flex justify-content-between align-items-center border-0">
-              <div>
-                <div><strong>Customer:</strong> ${order.customer_name || 'Guest'}</div>
-                <div class="text-muted">
-                  ${order.items?.map(item =>
-                    `${item.quantity}x Dish ID:${item.dish_id}`
-                  ).join(', ') || 'N/A'}
-                </div>
-                <small class="text-muted">Status: Draft | Just now</small>
-              </div>
-              <span class="badge bg-info">Draft</span>
-            </li>
-          `;
-        }
-
-        // Regular order from backend
-        return `
-          <li class="list-group-item d-flex justify-content-between align-items-center">
-            <div>
-              <div><strong>Customer:</strong> ${order.customer_name || 'Guest'}</div>
-              <div class="text-muted">
-                ${order.items?.map(item =>
-                  `${item.quantity}x Dish ID:${item.dish_id}`
-                ).join(', ') || 'N/A'}
-              </div>
-              <small class="text-muted">Status: ${order.status} | ${new Date(order.placed_at).toLocaleString()}</small>
-            </div>
-            <span class="badge bg-secondary">${order.status}</span>
-          </li>
-        `;
-      }).join('');
-
-      // Show ingredient prediction if locked
       if (activeMenu.status === 'locked') {
         try {
-          const predData = await window.api.apiRequest(`/orders/predict`, {
+          const predData = await window.api.apiRequest('/orders/predict', {
             method: 'POST',
-            body: JSON.stringify({ daily_menu_id: activeMenu.menu_id })
+            body: JSON.stringify({ daily_menu_id: activeMenu.menu_id }),
           });
-          ingredientPredictionEl.innerHTML = `
-            <div class="alert alert-info">
-              <h6 class="mb-2">Recommended Ingredients (ML Prediction)</h6>
-              <ul class="mb-0">
-                ${Object.entries(predData.ingredients || {}).map(([name, qty]) =>
-                  `<li>${name}: ${qty} units</li>`
-                ).join('')}
-              </ul>
-            </div>
-          `;
-          predictIngredientsBtn.style.display = 'none';
+          renderIngredientPrediction(predData);
         } catch (predError) {
-          ingredientPredictionEl.innerHTML = '';
+          ingredientPredictionEl.innerHTML = `<div class="alert alert-warning">${escapeHtml(window.ui.sanitizeUserError(predError, 'Ingredient recommendations are unavailable.'))}</div>`;
         }
+      } else {
+        ingredientPredictionEl.innerHTML = '';
       }
-
-      lockOrdersBtn.disabled = activeMenu.status === 'locked';
-      lockOrdersBtn.textContent = activeMenu.status === 'locked' ? 'Locked' : 'Lock Service';
-      unlockOrdersBtn.style.display = activeMenu.status === 'locked' ? 'inline-block' : 'none';
-      predictIngredientsBtn.style.display = activeMenu.status === 'locked' ? 'inline-block' : 'none';
-
     } catch (error) {
-      serviceMetaEl.textContent = 'Error loading menu';
-      orderListEl.innerHTML = `<li class="list-group-item text-danger">${window.ui.sanitizeUserError(error)}</li>`;
+      serviceMetaEl.textContent = 'Error loading service';
+      orderListEl.innerHTML = `<li class="list-group-item text-danger">${escapeHtml(window.ui.sanitizeUserError(error))}</li>`;
       ingredientPredictionEl.innerHTML = '';
       lastLoadedOrders = [];
     }
@@ -332,21 +379,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Unlock orders button
-  async function unlockOrders() {
-    if (!activeMenu) return;
-
-    if (!confirm('Unlock this service? Orders can be placed again.')) return;
-
+  async function openService() {
+    const dishIds = Array.from(menuDishListEl.querySelectorAll('.menu-dish-option:checked'))
+      .map((input) => Number(input.value));
+    if (!dishIds.length) {
+      window.ui.showToast('Select at least one dish to open the service.', 'warning');
+      return;
+    }
+    openServiceBtn.disabled = true;
     try {
-      await window.api.apiRequest('/orders/unlock', {
+      await window.api.apiRequest('/menu/open', {
         method: 'POST',
-        body: JSON.stringify({ daily_menu_id: activeMenu.menu_id })
+        body: JSON.stringify({ dish_ids: dishIds, meal_service: 'lunch' })
       });
-      window.ui.showToast('Service unlocked', 'success');
+      window.ui.showToast('Service is open for customer orders.', 'success');
+      loadedMenuId = null;
       await loadOrders();
     } catch (error) {
-      window.ui.showToast(window.ui.sanitizeUserError(error, 'Failed to unlock service'), 'error');
+      window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to open the service.'), 'error');
+      openServiceBtn.disabled = false;
     }
   }
 
@@ -359,16 +410,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           method: 'POST',
           body: JSON.stringify({ daily_menu_id: activeMenu.menu_id })
         });
-        ingredientPredictionEl.innerHTML = `
-          <div class="alert alert-info">
-            <h6 class="mb-2">Recommended Ingredients (ML Prediction)</h6>
-            <ul class="mb-0">
-              ${Object.entries(predData.ingredients || {}).map(([name, qty]) =>
-                `<li>${name}: ${qty} units</li>`
-              ).join('')}
-            </ul>
-          </div>
-        `;
+        renderIngredientPrediction(predData);
       } catch (error) {
         window.ui.showToast(window.ui.sanitizeUserError(error), 'error');
       }
@@ -387,6 +429,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       createOrder();
     });
   }
+
+  openServiceBtn.addEventListener('click', openService);
+  lockOrdersBtn.addEventListener('click', lockOrders);
+  menuDishListEl.addEventListener('change', (event) => {
+    if (!event.target.classList.contains('menu-dish-option')) return;
+    const dishId = Number(event.target.value);
+    if (event.target.checked) {
+      selectedMenuDishIds.add(dishId);
+    } else {
+      selectedMenuDishIds.delete(dishId);
+    }
+    openServiceBtn.disabled = activeMenu?.status === 'locked' || !menuDishListEl.querySelector('.menu-dish-option:checked');
+  });
 
   // Initial load
   await loadDishes();

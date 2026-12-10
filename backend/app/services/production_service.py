@@ -105,6 +105,18 @@ class ProductionService:
             corrected_quantity = max(0.0, baseline_quantity * correction_factor)
             status = "ok" if ratios else "insufficient_data"
             statuses.append(status)
+            ingredient = db.query(Ingredient).filter(Ingredient.id == ingredient_id).first()
+            allocated = -sum(
+                float(movement.quantity_delta)
+                for movement in db.query(InventoryMovement).filter(
+                    InventoryMovement.reference_type == "service_lock",
+                    InventoryMovement.reference_id == str(daily_menu_id),
+                    InventoryMovement.ingredient_id == ingredient_id,
+                    InventoryMovement.movement_type == "ALLOCATION",
+                ).all()
+            )
+            available_quantity = float(ingredient.current_stock or 0.0) + allocated if ingredient else 0.0
+            recommended_use = min(corrected_quantity, available_quantity)
             predictions.append(
                 {
                     "ingredient_id": ingredient_id,
@@ -112,6 +124,9 @@ class ProductionService:
                     "unit": row["unit"],
                     "baseline_quantity": round(baseline_quantity, 4),
                     "predicted_quantity": round(corrected_quantity, 4),
+                    "available_quantity": round(available_quantity, 4),
+                    "recommended_use_quantity": round(recommended_use, 4),
+                    "shortage_quantity": round(max(0.0, corrected_quantity - available_quantity), 4),
                     "correction_factor": round(correction_factor, 4),
                     "status": status,
                     "source": source,

@@ -78,7 +78,7 @@ def create_user(db):
 
 def create_service_menu(db, service_date=None, meal_service="lunch"):
     service_date = service_date or date.today()
-    menu = DailyMenu(service_date=service_date, meal_service=meal_service, status="draft")
+    menu = DailyMenu(service_date=service_date, meal_service=meal_service, status="published")
     db.add(menu)
     db.flush()
     return menu

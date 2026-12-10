@@ -153,6 +153,6 @@ class ChefLogService:
         from app.services.reconciliation_service import ReconciliationService
         AIService.decompose_chef_feedback(db, yield_entry.id)
         pending = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == batch.daily_menu_id).all()
-        if pending and all(item.status == "yield_recorded" for item in pending):
+        if pending and all(item.yield_entry is not None for item in pending):
             ReconciliationService.reconcile_service(db, batch.daily_menu_id)
         return yield_entry

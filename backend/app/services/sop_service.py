@@ -1,5 +1,6 @@
 from collections import defaultdict
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.dish import Dish, DishComponent
@@ -35,7 +36,9 @@ class SOPService:
         if version_number is not None:
             recipe_query = recipe_query.filter(RecipeSOP.version_number == version_number)
         else:
-            recipe_query = recipe_query.order_by(RecipeSOP.version_number.desc())
+            latest_version = db.query(func.max(RecipeSOP.version_number)).filter(RecipeSOP.dish_id == dish_id).scalar()
+            if latest_version is not None:
+                recipe_query = recipe_query.filter(RecipeSOP.version_number == latest_version)
 
         for row in recipe_query.all():
             required = float(row.quantity_per_base_unit) * float(row.base_unit_count or 1) * float(order_quantity)

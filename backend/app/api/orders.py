@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from app.core.security import get_current_user, require_permission
 from app.db.session import get_db
+from app.api.auth import normalize_mobile_number
 from app.services.order_service import OrderService
 from app.services.production_service import ProductionService
 
@@ -19,7 +20,7 @@ class OrderItemInput(BaseModel):
 
 class OrderCreateRequest(BaseModel):
     daily_menu_id: int
-    user_id: int
+    user_id: Optional[int] = None
     customer_name: str = ""
     notes: str = ""
     # New format: items array
@@ -27,6 +28,14 @@ class OrderCreateRequest(BaseModel):
     # Backward compatibility: single item fields
     dish_id: Optional[int] = None
     quantity: int = 1
+
+
+class PublicOrderCreateRequest(BaseModel):
+    daily_menu_id: int
+    customer_name: str = Field(..., min_length=2, max_length=150)
+    customer_phone: str = Field(..., min_length=8, max_length=30)
+    notes: str = Field(default="", max_length=255)
+    items: List[OrderItemInput] = Field(min_length=1)
 
 
 class OrderItemRequest(BaseModel):
@@ -81,6 +90,32 @@ def create_order(payload: OrderCreateRequest, db: Session = Depends(get_db), cur
         return {"message": "Order created", "order_id": order.id, "status": order.status}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/public")
+def create_public_order(payload: PublicOrderCreateRequest, db: Session = Depends(get_db)):
+    customer_name = payload.customer_name.strip()
+    if len(customer_name) < 2:
+        raise HTTPException(status_code=422, detail="A valid customer name is required.")
+    customer_phone = normalize_mobile_number(payload.customer_phone)
+    if not customer_phone:
+        raise HTTPException(status_code=422, detail="A valid mobile number is required.")
+    try:
+        order = OrderService.create_order_with_items(
+            db,
+            daily_menu_id=payload.daily_menu_id,
+            user_id=None,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            notes=payload.notes.strip(),
+            items=[
+                {"dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes}
+                for item in payload.items
+            ],
+        )
+        return {"message": "Order created", "order_id": order.id, "status": order.status}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/{order_id}/items")

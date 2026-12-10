@@ -1,8 +1,9 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from app.db.base import Base
 from app.db.database import SessionLocal, engine
 from app.models.dish import Dish
+from app.models.ai_learning import LearningObservation, ModelUpdateLog
 from app.models.ingredient import Ingredient
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.order import Order
@@ -15,6 +16,7 @@ from app.services.ai_learning_service import AIService
 from app.services.chef_log_service import ChefLogService
 from app.services.order_service import OrderService
 from app.services.production_service import ProductionService
+from app.ml.training import load_champion, train_correction_champion
 
 
 def setup_db():
@@ -26,6 +28,8 @@ def setup_db():
         db.query(Order).delete()
         db.query(DailyMenuItem).delete()
         db.query(DailyMenu).delete()
+        db.query(LearningObservation).delete()
+        db.query(ModelUpdateLog).delete()
         db.query(RecipeSOP).delete()
         db.query(Dish).delete()
         db.query(Ingredient).delete()
@@ -62,7 +66,7 @@ def test_phase5_learning_engine_records_observations_and_health():
                 RecipeSOP(dish_id=dish.id, ingredient_id=onion.id, quantity_per_base_unit=0.25, base_unit_count=1, version_number=1),
             ]
         )
-        menu = DailyMenu(service_date=date.today(), meal_service="lunch", status="draft")
+        menu = DailyMenu(service_date=date.today(), meal_service="lunch", status="published")
         db.add(menu)
         db.flush()
         db.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=1))
@@ -111,7 +115,7 @@ def test_phase5_predict_ingredients_uses_sop_baseline_and_history_when_available
                 RecipeSOP(dish_id=dish.id, ingredient_id=onion.id, quantity_per_base_unit=0.25, base_unit_count=1, version_number=1),
             ]
         )
-        menu = DailyMenu(service_date=date.today(), meal_service="lunch", status="draft")
+        menu = DailyMenu(service_date=date.today(), meal_service="lunch", status="published")
         db.add(menu)
         db.flush()
         db.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=1))
@@ -140,5 +144,44 @@ def test_phase5_predict_ingredients_uses_sop_baseline_and_history_when_available
         tomato_row = next(item for item in adjusted["predictions"] if item["ingredient_id"] == tomato.id)
         assert tomato_row["correction_factor"] > 0.0
         assert tomato_row["predicted_quantity"] >= tomato_row["baseline_quantity"]
+    finally:
+        db.close()
+
+
+def test_training_compares_candidates_and_persists_a_champion(tmp_path, monkeypatch):
+    import app.ml.training as training
+
+    monkeypatch.setattr(training, "MODEL_ROOT", tmp_path)
+    db = next(setup_db())
+    try:
+        db.query(LearningObservation).delete()
+        tomato = Ingredient(code="TOMATO", name="Tomato", unit="kg", category="vegetable", current_stock=10, reorder_threshold=2)
+        dish = Dish(code="CURRY", name="Curry", description="base", is_combo=False, is_active=True)
+        db.add_all([tomato, dish])
+        db.flush()
+
+        for index in range(40):
+            created_at = datetime(2026, 1, 1) + timedelta(days=index)
+            predicted = 1 + (index % 7) * 0.1
+            actual = predicted * (0.6 + created_at.weekday() * 0.06)
+            db.add(LearningObservation(
+                model_name="demand_forecast",
+                model_family="forecast",
+                observation_type="production_yield_feedback",
+                ingredient_id=tomato.id,
+                dish_id=dish.id,
+                predicted_value=predicted,
+                actual_value=actual,
+                error=abs(actual - predicted),
+                details="{}",
+                created_at=created_at,
+            ))
+        db.commit()
+
+        result = train_correction_champion(db)
+
+        assert result["status"] == "trained"
+        assert {"deterministic_baseline", "ridge", "random_forest", "extra_trees", "hist_gradient_boosting", "ada_boost"} <= result["metrics"].keys()
+        assert load_champion()["model_name"] == result["model_name"]
     finally:
         db.close()

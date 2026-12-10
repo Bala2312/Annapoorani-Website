@@ -53,6 +53,18 @@
         </header>
 
         <div class="page-shell">
+          <div class="form-card mb-4">
+            <div class="d-flex align-items-start justify-content-between gap-3 flex-wrap">
+              <div>
+                <h5>Customer menu</h5>
+                <p class="text-muted mb-2">Select dishes with saved SOPs, then open the service to accept customer orders.</p>
+                <div id="menuStatus" class="small text-muted mb-3">Loading menu…</div>
+              </div>
+              <button id="openService" class="btn btn-success" type="button" disabled>Open service</button>
+            </div>
+            <div id="menuDishList" class="row g-2"></div>
+          </div>
+
           <div class="page-header">
             <div>
               <h2>Order capture</h2>
@@ -60,7 +72,6 @@
             </div>
             <div class="d-flex gap-2">
               <button id="lockOrders" class="btn btn-primary" type="button" disabled>Lock service</button>
-              <button id="unlockOrders" class="btn btn-outline-warning" type="button" style="display:none;">Unlock service</button>
               <button id="predictIngredients" class="btn btn-outline-primary" type="button" style="display:none;">Predict Ingredients</button>
             </div>
           </div>

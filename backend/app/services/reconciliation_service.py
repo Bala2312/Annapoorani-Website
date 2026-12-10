@@ -8,6 +8,7 @@ from app.models.inventory import MarketPrice, StockBatch
 from app.models.menu import DailyMenu
 from app.models.production import ProductionBatch, StockConsumption
 from app.models.reconciliation import ServiceReconciliation
+from app.models.yield_log import YieldEntry
 from app.services.audit_service import AuditService
 from app.services.notification_service import NotificationService
 from app.services.sop_service import SOPService
@@ -44,7 +45,12 @@ class ReconciliationService:
 
     @staticmethod
     def list_service_reconciliations(db: Session):
-        rows = db.query(ServiceReconciliation).order_by(ServiceReconciliation.reconciled_at.desc().nullslast()).all()
+        rows = (
+            db.query(ServiceReconciliation, DailyMenu)
+            .join(DailyMenu, DailyMenu.id == ServiceReconciliation.daily_menu_id)
+            .order_by(ServiceReconciliation.reconciled_at.desc().nullslast())
+            .all()
+        )
         return [
             {
                 "id": row.id,
@@ -54,29 +60,25 @@ class ReconciliationService:
                 "market_cost": row.market_cost,
                 "status": row.status,
                 "reconciled_at": row.reconciled_at.isoformat() if row.reconciled_at else None,
+                "service_date": menu.service_date.isoformat(),
+                "meal_service": menu.meal_service,
             }
-            for row in rows
+            for row, menu in rows
         ]
 
     @staticmethod
     def get_service_summary(db: Session, daily_menu_id: int):
         row = db.query(ServiceReconciliation).filter(ServiceReconciliation.daily_menu_id == daily_menu_id).first()
         if row is None:
-            # Check if there are any production batches for this menu
-            batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == daily_menu_id).all()
-            if not batches:
-                # No production batches, return a default summary
-                return {
-                    "id": None,
-                    "daily_menu_id": daily_menu_id,
-                    "total_raw_material_used": 0.0,
-                    "total_cost": 0.0,
-                    "market_cost": 0.0,
-                    "status": "pending",
-                    "reconciled_at": None,
-                }
-            # Otherwise, create reconciliation via reconcile_service
-            return ReconciliationService.reconcile_service(db, daily_menu_id)
+            return {
+                "id": None,
+                "daily_menu_id": daily_menu_id,
+                "total_raw_material_used": 0.0,
+                "total_cost": 0.0,
+                "market_cost": 0.0,
+                "status": "pending",
+                "reconciled_at": None,
+            }
         return {
             "id": row.id,
             "daily_menu_id": row.daily_menu_id,
@@ -96,6 +98,14 @@ class ReconciliationService:
         batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == daily_menu_id).all()
         if not batches:
             raise ValueError("No production batches found for this service.")
+        logged_yields = (
+            db.query(YieldEntry.id)
+            .join(ProductionBatch, ProductionBatch.id == YieldEntry.production_batch_id)
+            .filter(ProductionBatch.daily_menu_id == daily_menu_id)
+            .count()
+        )
+        if logged_yields != len(batches):
+            raise ValueError("Chef yield logs must be completed for all production batches before reconciliation.")
 
         usage_by_ingredient: dict[int, float] = defaultdict(float)
         for batch in batches:

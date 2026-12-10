@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from app.models.dish import Dish
+from app.models.inventory import InventoryMovement
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.order import Order, OrderItem
 from app.services.audit_service import AuditService
@@ -39,10 +40,12 @@ class OrderService:
             raise ValueError("Daily menu not found.")
         if daily_menu.status == "locked":
             raise ValueError("This service is locked. New orders are no longer accepted.")
+        if daily_menu.status != "published":
+            raise ValueError("This service is not open for orders.")
         if not OrderService._dish_is_on_menu(db, daily_menu_id, dish_id):
             raise ValueError("Dish is not available on the selected daily menu.")
 
-        dish = db.query(Dish).filter(Dish.id == dish_id).first()
+        dish = db.query(Dish).filter(Dish.id == dish_id, Dish.is_active.is_(True)).first()
         if not dish:
             raise ValueError("Dish not found.")
 
@@ -77,8 +80,9 @@ class OrderService:
         db: Session,
         *,
         daily_menu_id: int,
-        user_id: int,
+        user_id: int | None,
         customer_name: str = "",
+        customer_phone: str | None = None,
         notes: str = "",
         items: list[dict],
     ) -> Order:
@@ -91,6 +95,8 @@ class OrderService:
             raise ValueError("Daily menu not found.")
         if daily_menu.status == "locked":
             raise ValueError("This service is locked. New orders are no longer accepted.")
+        if daily_menu.status != "published":
+            raise ValueError("This service is not open for orders.")
 
         # Validate all dishes are on menu
         for item in items:
@@ -102,6 +108,8 @@ class OrderService:
                 dish = db.query(Dish).filter(Dish.id == dish_id).first()
                 dish_name = dish.name if dish else f"ID {dish_id}"
                 raise ValueError(f"Dish '{dish_name}' is not available on the selected daily menu.")
+            if db.query(Dish.id).filter(Dish.id == dish_id, Dish.is_active.is_(True)).first() is None:
+                raise ValueError(f"Dish ID {dish_id} is inactive and cannot be ordered.")
 
         order = Order(
             daily_menu_id=daily_menu_id,
@@ -109,6 +117,7 @@ class OrderService:
             status="placed",
             placed_at=datetime.now(timezone.utc),
             customer_name=customer_name,
+            customer_phone=customer_phone,
             notes=notes,
         )
         db.add(order)
@@ -129,7 +138,7 @@ class OrderService:
             entity_type="order",
             entity_id=order.id,
             actor_user_id=user_id,
-            details={"daily_menu_id": daily_menu_id, "items": items, "customer_name": customer_name},
+            details={"daily_menu_id": daily_menu_id, "items": items, "customer_name": customer_name, "guest_order": user_id is None},
         )
         return order
 
@@ -167,8 +176,16 @@ class OrderService:
                 "id": order.id,
                 "status": order.status,
                 "customer_name": order.customer_name,
+                "customer_phone": order.customer_phone,
+                "placed_at": order.placed_at.isoformat() if order.placed_at else None,
                 "items": [
-                    {"id": item.id, "dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes}
+                    {
+                        "id": item.id,
+                        "dish_id": item.dish_id,
+                        "dish_name": item.dish.name,
+                        "quantity": item.quantity,
+                        "notes": item.notes,
+                    }
                     for item in order.items
                 ],
             }
@@ -203,6 +220,8 @@ class OrderService:
         daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
         if not daily_menu:
             raise ValueError("Daily menu not found.")
+        if daily_menu.status not in {"published", "locked"}:
+            raise ValueError("Open the service before locking orders.")
 
         orders = db.query(Order).filter(Order.daily_menu_id == daily_menu_id).all()
         for order in orders:
@@ -230,6 +249,13 @@ class OrderService:
 
         if daily_menu.status != "locked":
             raise ValueError("Service is not locked.")
+        allocated_stock = db.query(InventoryMovement.id).filter(
+            InventoryMovement.reference_type == "service_lock",
+            InventoryMovement.reference_id == str(daily_menu_id),
+            InventoryMovement.movement_type == "ALLOCATION",
+        ).first()
+        if allocated_stock is not None:
+            raise ValueError("This service cannot be reopened after inventory has been allocated.")
 
         orders = db.query(Order).filter(Order.daily_menu_id == daily_menu_id).all()
         for order in orders:

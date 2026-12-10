@@ -115,6 +115,8 @@ def test_production_page_batches_endpoint(db: Session, client: TestClient, auth_
 
 def test_reconciliation_service_endpoint(db: Session, client: TestClient, auth_headers):
     """Test Reconciliation service endpoint returns correct structure."""
+    from app.models.reconciliation import ServiceReconciliation
+
     # Create test data
     dish = Dish(code="TEST_DISH", name="Test Dish", description="Test")
     ingredient = Ingredient(
@@ -129,6 +131,7 @@ def test_reconciliation_service_endpoint(db: Session, client: TestClient, auth_h
     db.flush()
 
     db.query(DailyMenu).filter_by(service_date=date.today(), meal_service="lunch").delete()
+    db.query(ServiceReconciliation).delete()
     db.commit()
 
     menu = DailyMenu(service_date=date.today(), meal_service="lunch", status="locked")
@@ -144,7 +147,7 @@ def test_reconciliation_service_endpoint(db: Session, client: TestClient, auth_h
     db.add(batch)
     db.commit()
 
-    # Test endpoint - should auto-reconcile
+    # An unlogged batch must remain pending until its chef yield is recorded.
     response = client.get(f"/api/reconciliation/service/{menu.id}", headers=auth_headers)
     assert response.status_code == 200
     data = response.json()
@@ -154,7 +157,15 @@ def test_reconciliation_service_endpoint(db: Session, client: TestClient, auth_h
     assert "total_cost" in data
     assert "market_cost" in data
     assert "status" in data
-    assert data["status"] == "reconciled"
+    assert data["id"] is None
+    assert data["status"] == "pending"
+
+    run_response = client.post(
+        "/api/reconciliation/run",
+        headers=auth_headers,
+        json={"daily_menu_id": menu.id},
+    )
+    assert run_response.status_code == 400
 
 
 def test_orders_one_order_multiple_items(db: Session, client: TestClient, auth_headers):

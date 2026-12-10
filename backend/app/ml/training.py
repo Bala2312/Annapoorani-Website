@@ -15,7 +15,9 @@ MODEL_ROOT = Path(__file__).resolve().parents[3] / "runtime_models"
 
 
 def _rows(db):
-    rows = db.query(LearningObservation).filter(LearningObservation.observation_type == "ingredient_waste").order_by(LearningObservation.created_at.asc()).all()
+    rows = db.query(LearningObservation).filter(
+        LearningObservation.observation_type == "production_yield_feedback"
+    ).order_by(LearningObservation.created_at.asc()).all()
     data = []
     for row in rows:
         baseline = float(row.predicted_value or 0)

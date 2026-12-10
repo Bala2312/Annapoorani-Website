@@ -24,6 +24,7 @@ class Dish(Base):
         back_populates="component_dish",
     )
     menu_items: Mapped[list["DailyMenuItem"]] = relationship(back_populates="dish")
+    order_items: Mapped[list["OrderItem"]] = relationship(back_populates="dish")
 
 
 class DishComponent(Base):

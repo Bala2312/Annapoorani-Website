@@ -43,11 +43,20 @@ Use `.env.example` as the template. Typical values include:
 2. Install dependencies:
    `pip install -r requirements.txt`
 3. Copy `.env.example` to `.env` and update values for your local database.
-4. Use the project-root Alembic command for PostgreSQL migrations:
+4. Apply the project-root Alembic migrations:
    `py -m alembic -c backend\alembic.ini upgrade head`
 5. Start the backend from the project root:
    `py -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000`
-6. Open the frontend pages from the `frontend` directory, or serve it through the FastAPI static mount.
+6. Open `http://127.0.0.1:8000/`. FastAPI serves the public site and the admin pages.
+
+### Local ordering and admin access
+
+- Local development creates the bootstrap admin on the first login: username `admin`, password `admin123`.
+- These are development-only defaults. Set `DEFAULT_ADMIN_USERNAME` and a strong `DEFAULT_ADMIN_PASSWORD` in `.env` before sharing the development server. Production and staging do not create a default admin; provision an administrator separately.
+- Sign in at `/pages/login.html`, then define an inventory-backed SOP for each dish in the SOP page.
+- In Orders, select dishes with SOPs and choose **Open service**. Customers can add items and place guest orders from the public Menu and Checkout pages without creating a staff account.
+- Choose **Lock Service** to stop new orders. The admin Orders page then shows the SOP-based ingredient pull list, current available stock, recommended use, shortages, and whether predictions use historical/trained ML corrections or the deterministic SOP baseline.
+- Prices and online payments are not configured; checkout is pay-at-collection and the kitchen confirms the amount.
 
 ### Local PostgreSQL development
 

@@ -78,7 +78,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <div class="col-md-6">
                   <label class="form-label fw-bold">Actual Yield *</label>
                   <input type="number" class="form-control" name="actual_yield" step="0.1" min="0" required />
-                  <small class="form-text text-muted">Enter the actual quantity produced</small>
+                  <small class="form-text text-muted">Enter the actual quantity produced, including any extra plates. This helps refine future ingredient estimates.</small>
                 </div>
                 <div class="col-md-6">
                   <label class="form-label fw-bold">Waste Category</label>

@@ -1,8 +1,8 @@
 const CHECKOUT_DISHES = [
-  { name: 'Idli', image: '/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/IDLI.jpg' },
-  { name: 'Dosa', image: '/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/DOSA.webp' },
-  { name: 'Pongal', image: '/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/PONGAL.jpg' },
-  { name: 'Parotta', image: '/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/PAROTTA.jpg' },
+  { name: 'Idli', image: '/assets/images/dishes/IDLI.jpg' },
+  { name: 'Dosa', image: '/assets/images/dishes/DOSA.webp' },
+  { name: 'Pongal', image: '/assets/images/dishes/PONGAL.jpg' },
+  { name: 'Parotta', image: '/assets/images/dishes/PAROTTA.jpg' },
 ];
 
 function getCheckoutCart() {
@@ -11,14 +11,6 @@ function getCheckoutCart() {
     return Array.isArray(cart) ? cart.filter((item) => Number(item.dishId) > 0 && Number(item.quantity) > 0) : [];
   } catch (error) {
     return [];
-  }
-}
-
-function getCheckoutUser() {
-  try {
-    return JSON.parse(localStorage.getItem('ck_user') || '{}');
-  } catch (error) {
-    return {};
   }
 }
 
@@ -57,10 +49,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const phoneInput = document.querySelector('#checkoutPhone');
   const notesInput = document.querySelector('#checkoutNotes');
   const submitButton = document.querySelector('#placeOrderButton');
-  const user = getCheckoutUser();
   const cart = getCheckoutCart();
 
-  nameInput.value = user.name || user.full_name || '';
   renderCheckoutItems(cart);
   submitButton.disabled = !cart.length;
 
@@ -69,8 +59,6 @@ document.addEventListener('DOMContentLoaded', () => {
     event.preventDefault();
     const customerName = nameInput.value.trim();
     const phone = phoneInput.value.trim();
-    const userId = Number(user.id);
-
     if (!cart.length) {
       showCheckoutNotice('Your cart is empty. Add a dish before placing an order.');
       return;
@@ -79,23 +67,15 @@ document.addEventListener('DOMContentLoaded', () => {
       showCheckoutNotice('Enter your name and mobile number to continue.');
       return;
     }
-    if (!window.api.getAuthToken() || !Number.isInteger(userId) || userId < 1) {
-      const redirectPath = '/checkout.html';
-      window.api.setRedirectAfterLogin(redirectPath);
-      localStorage.setItem('annapooraniCheckoutDetails', JSON.stringify({ customerName, phone, notes: notesInput.value.trim() }));
-      window.location.href = `/pages/login.html?redirect=${encodeURIComponent(redirectPath)}`;
-      return;
-    }
-
     submitButton.disabled = true;
     submitButton.textContent = 'Sending order…';
 
     try {
       const menuData = await window.api.apiRequest('/menu/today');
       const menuItems = menuData.menu || [];
-      const activeMenu = menuItems.find((item) => item.status !== 'locked');
+      const activeMenu = menuItems.find((item) => item.status === 'published');
       if (!activeMenu) {
-        throw new Error('No active menu is available right now. Please try again later.');
+        throw new Error('Orders are currently closed. Please check back when the kitchen opens a service.');
       }
 
       const availableDishIds = new Set(menuItems.map((item) => Number(item.dish_id)));
@@ -104,16 +84,16 @@ document.addEventListener('DOMContentLoaded', () => {
         throw new Error(`${unavailableItem.dishName} is no longer on today's menu. Please update your cart.`);
       }
 
-      const noteParts = ['Payment: pay at collection', `Mobile: ${phone}`];
+      const noteParts = ['Payment: pay at collection'];
       const orderNotes = notesInput.value.trim();
       if (orderNotes) noteParts.push(`Customer note: ${orderNotes}`);
 
-      const result = await window.api.apiRequest('/orders', {
+      const result = await window.api.apiRequest('/orders/public', {
         method: 'POST',
         body: JSON.stringify({
           daily_menu_id: Number(activeMenu.menu_id),
-          user_id: userId,
           customer_name: customerName,
+          customer_phone: phone,
           notes: noteParts.join(' | '),
           items: cart.map((item) => ({ dish_id: Number(item.dishId), quantity: Number(item.quantity), notes: '' })),
         }),

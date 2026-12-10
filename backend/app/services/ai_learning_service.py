@@ -9,7 +9,6 @@ from app.models.ai_learning import ForecastResult, IngredientLearningSignal, Lea
 from app.models.ingredient import Ingredient
 from app.models.inventory import MarketPrice
 from app.models.production import ProductionBatch
-from app.models.recipe import RecipeSOP
 from app.models.yield_log import YieldEntry
 from app.services.chef_log_service import ChefLogService
 
@@ -110,27 +109,50 @@ class AIService:
         batch = db.query(ProductionBatch).filter(ProductionBatch.id == production_batch_id).first()
         if batch is None:
             return {}
-        rows = db.query(RecipeSOP).filter(RecipeSOP.dish_id == batch.dish_id).all()
-        if not rows:
+        try:
+            snapshot = json.loads(batch.sop_snapshot or "{}")
+            if not isinstance(snapshot, dict):
+                return {}
+            return {
+                int(ingredient_id): float(quantity)
+                for ingredient_id, quantity in snapshot.items()
+            }
+        except (TypeError, ValueError):
             return {}
-        total = sum(float(row.quantity_per_base_unit) * float(row.base_unit_count) for row in rows)
-        if total <= 0:
-            return {}
-        return {
-            row.ingredient_id: (float(row.quantity_per_base_unit) * float(row.base_unit_count) / total) * float(batch.planned_quantity)
-            for row in rows
-        }
 
     @staticmethod
     def decompose_chef_feedback(db: Session, yield_entry_id: int) -> list[dict]:
         yield_entry = db.query(YieldEntry).filter(YieldEntry.id == yield_entry_id).first()
         if yield_entry is None:
             raise ValueError("Yield entry not found.")
+        batch = db.query(ProductionBatch).filter(ProductionBatch.id == yield_entry.production_batch_id).first()
+        if batch and batch.planned_quantity > 0 and yield_entry.actual_yield > 0:
+            baseline = AIService._ingredient_portion_for_batch(db, batch.id)
+
+            actual_ratio = float(yield_entry.actual_yield) / float(batch.planned_quantity)
+            for ingredient_id, predicted in baseline.items():
+                if predicted <= 0:
+                    continue
+                AIService.record_learning_observation(
+                    db,
+                    model_name="demand_forecast",
+                    model_family="forecast",
+                    prediction_value=predicted,
+                    actual_value=predicted * actual_ratio,
+                    ingredient_id=ingredient_id,
+                    dish_id=batch.dish_id,
+                    observation_type="production_yield_feedback",
+                    details={
+                        "yield_entry_id": yield_entry.id,
+                        "planned_yield": float(batch.planned_quantity),
+                        "actual_yield": float(yield_entry.actual_yield),
+                    },
+                )
+
         parsed = ChefLogService._parse_waste_text(db, yield_entry.remarks_text)
         if not parsed:
             return []
 
-        batch = db.query(ProductionBatch).filter(ProductionBatch.id == yield_entry.production_batch_id).first()
         baseline = AIService._ingredient_portion_for_batch(db, yield_entry.production_batch_id) if batch else {}
         rows: list[dict] = []
         for item in parsed:

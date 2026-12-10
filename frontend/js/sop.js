@@ -8,7 +8,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   const clearIngredientsButton = document.querySelector('#clearIngredients');
   const resetFormButton = document.querySelector('#resetForm');
   const comboHelper = document.querySelector('#comboHelper');
+  const isComboCheckbox = document.querySelector('#isCombo');
   let ingredientCatalog = [];
+  let dishCatalog = [];
   let editingDishId = null; // Track the dish being edited
 
   const setStatus = (message, variant = 'info') => {
@@ -19,6 +21,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       status.classList.add('d-none');
     }
   };
+
+  function escapeHtml(value = '') {
+    return String(value).replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[character]);
+  }
 
   function updateIngredientCount() {
     if (!ingredientTableBody || !ingredientCountEl) return;
@@ -33,13 +45,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     row.innerHTML = `
       <td>
         <div class="autocomplete-wrap">
-          <input type="text" class="form-control ingredient-name-input" value="${String(data.name ?? '').replace(/"/g, '&quot;')}" placeholder="Rice" autocomplete="off" />
+          <input type="text" class="form-control ingredient-name-input" value="${escapeHtml(data.name ?? '')}" placeholder="${isComboCheckbox.checked ? 'Dish component' : 'Rice'}" autocomplete="off" />
           <div class="autocomplete-menu d-none"></div>
         </div>
       </td>
-      <td><input type="text" class="form-control ingredient-id-input" value="${String(data.ingredientId ?? '').replace(/"/g, '&quot;')}" placeholder="ING-001" /></td>
-      <td><input type="number" class="form-control ingredient-qty-input" value="${String(data.quantity ?? '').replace(/"/g, '&quot;')}" min="0" step="0.01" placeholder="500" /></td>
-      <td><input type="text" class="form-control ingredient-unit-input" value="${String(data.unit ?? '').replace(/"/g, '&quot;')}" placeholder="g" /></td>
+      <td><input type="text" class="form-control ingredient-id-input" value="${escapeHtml(data.ingredientId ?? '')}" placeholder="${isComboCheckbox.checked ? 'DISH-001' : 'ING-001'}" /></td>
+      <td><input type="number" class="form-control ingredient-qty-input" value="${escapeHtml(data.quantity ?? '')}" min="0" step="0.01" placeholder="500" /></td>
+      <td><input type="text" class="form-control ingredient-unit-input" value="${escapeHtml(data.unit ?? '')}" placeholder="${isComboCheckbox.checked ? 'dish' : 'g'}" /></td>
       <td><button type="button" class="btn btn-secondary btn-sm remove-ingredient-btn">Remove</button></td>
     `;
 
@@ -54,19 +66,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     const menuEl = row.querySelector('.autocomplete-menu');
 
     const syncSuggestionFromCatalog = (value) => {
-      const match = ingredientCatalog.find((item) => item.name.toLowerCase() === value.toLowerCase() || item.sku.toLowerCase() === value.toLowerCase());
+      const catalog = isComboCheckbox.checked ? dishCatalog : ingredientCatalog;
+      const match = catalog.find((item) => {
+        const code = item.sku || item.code || '';
+        return item.name.toLowerCase() === value.toLowerCase() || code.toLowerCase() === value.toLowerCase();
+      });
       if (match) {
-        idInput.value = match.sku || '';
+        idInput.value = match.sku || match.code || '';
         if (!unitInput.value.trim()) {
-          unitInput.value = match.unit || '';
+          unitInput.value = match.unit || (isComboCheckbox.checked ? 'dish' : '');
         }
       }
     };
 
     const applySuggestion = (suggestion) => {
       nameInput.value = suggestion.name || '';
-      idInput.value = suggestion.sku || '';
-      unitInput.value = suggestion.unit || '';
+      idInput.value = suggestion.code || suggestion.sku || '';
+      unitInput.value = suggestion.unit || (isComboCheckbox.checked ? 'dish' : '');
       menuEl.classList.add('d-none');
     };
 
@@ -78,8 +94,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      const matches = ingredientCatalog.filter((item) => {
-        const haystack = `${item.name} ${item.sku}`.toLowerCase();
+      const catalog = isComboCheckbox.checked ? dishCatalog : ingredientCatalog;
+      const matches = catalog.filter((item) => {
+        const haystack = `${item.name} ${item.sku || item.code || ''}`.toLowerCase();
         return haystack.includes(term);
       }).slice(0, 8);
 
@@ -90,9 +107,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       menuEl.innerHTML = matches.map((item) => `
-        <button type="button" class="autocomplete-option" data-name="${item.name}" data-id="${item.sku}" data-unit="${item.unit}">
-          <strong>${item.name}</strong>
-          <small>${item.sku} • ${item.unit}</small>
+        <button type="button" class="autocomplete-option" data-name="${escapeHtml(item.name)}" data-id="${escapeHtml(item.sku || item.code || '')}" data-unit="${escapeHtml(item.unit || (isComboCheckbox.checked ? 'dish' : ''))}">
+          <strong>${escapeHtml(item.name)}</strong>
+          <small>${escapeHtml(item.sku || item.code || '')} • ${escapeHtml(item.unit || (isComboCheckbox.checked ? 'dish' : ''))}</small>
         </button>
       `).join('');
       menuEl.classList.remove('d-none');
@@ -122,8 +139,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   function loadIngredientCatalog() {
     return window.api.apiRequest('/inventory/stock').then((response) => {
       ingredientCatalog = response.items || [];
-    }).catch(() => {
+    }).catch((error) => {
       ingredientCatalog = [];
+      setStatus(window.ui.sanitizeUserError(error, 'Unable to load the ingredient catalog.'), 'warning');
     });
   }
 
@@ -139,13 +157,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
+      dishCatalog = dishes;
       listRoot.innerHTML = dishes.map((dish) => {
         const comboIndicator = dish.is_combo ? '<span class="badge bg-success">Combo</span>' : '<span class="badge bg-secondary">Base</span>';
         return `
           <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
             <div>
-              <strong>${dish.name}</strong>
-              <div class="small text-muted">${dish.code} • ${dish.is_combo ? 'Combo' : 'Base dish'}</div>
+              <strong>${escapeHtml(dish.name)}</strong>
+              <div class="small text-muted">${escapeHtml(dish.code)} • ${dish.is_combo ? 'Combo' : 'Base dish'}</div>
             </div>
             ${comboIndicator}
             <button class="btn btn-sm btn-outline-primary edit-dish-btn" data-dish-id="${dish.id}">Edit</button>
@@ -189,12 +208,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (dish.ingredient_rows && dish.ingredient_rows.length) {
           dish.ingredient_rows.forEach(row => {
             // We need to get the ingredient from the catalog by its database ID
-            const ingredient = ingredientCatalog.find(item => item.id === row.ingredient_id);
+            const ingredient = dish.is_combo
+              ? dishCatalog.find(item => item.id === row.ingredient_id)
+              : ingredientCatalog.find(item => item.id === row.ingredient_id);
             ensureIngredientRow({
               name: ingredient ? ingredient.name : '',
-              ingredientId: ingredient ? ingredient.sku : '', // Store SKU in the input
+              ingredientId: ingredient ? (ingredient.sku || ingredient.code) : '',
               quantity: row.quantity,
-              unit: ingredient ? ingredient.unit : '' // Use unit from catalog if available
+              unit: ingredient ? (ingredient.unit || (dish.is_combo ? 'dish' : '')) : ''
             });
           });
         } else {
@@ -261,9 +282,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // Handle combo checkbox changes
-  const isComboCheckbox = document.querySelector('#isCombo');
   if (isComboCheckbox && comboHelper) {
     isComboCheckbox.addEventListener('change', () => {
+      const hasValues = Array.from(ingredientTableBody.querySelectorAll('input'))
+        .some((input) => input.value.trim());
+      if (hasValues && !window.confirm('Changing the SOP type clears these rows. Continue?')) {
+        isComboCheckbox.checked = !isComboCheckbox.checked;
+        return;
+      }
+      if (ingredientTableBody) {
+        ingredientTableBody.innerHTML = '';
+        ensureIngredientRow();
+      }
       if (isComboCheckbox.checked) {
         comboHelper.textContent = 'This dish combines multiple items';
         comboHelper.className = 'form-text text-success';
@@ -295,7 +325,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         let ingredientId = null;
         if (idInput && idInput.value.trim()) {
           const sku = idInput.value.trim();
-          const matched = ingredientCatalog.find(item => item.sku.toLowerCase() === sku.toLowerCase());
+          const catalog = isCombo ? dishCatalog : ingredientCatalog;
+          const matched = catalog.find(item => (item.sku || item.code || '').toLowerCase() === sku.toLowerCase());
           if (matched) {
             ingredientId = matched.id;
           }
@@ -306,10 +337,10 @@ document.addEventListener('DOMContentLoaded', async () => {
           quantity: qtyInput ? Number(qtyInput.value) : 0,
           unit: unitInput ? unitInput.value.trim() : '',
         };
-      }).filter((row) => row.name && row.ingredient_id !== null && row.quantity > 0 && row.unit);
+      });
 
-      const hasEmptyRow = rows.some((row) => !row.name || !row.ingredient_id || !row.quantity || !row.quantity > 0 || !row.unit);
-      if (hasEmptyRow && rows.length) {
+      const hasEmptyRow = rows.some((row) => !row.name || row.ingredient_id === null || !Number.isFinite(row.quantity) || row.quantity <= 0 || !row.unit);
+      if (!rows.length || hasEmptyRow) {
         setStatus('Each ingredient row must include a name, ID, quantity, and unit.', 'warning');
         return;
       }

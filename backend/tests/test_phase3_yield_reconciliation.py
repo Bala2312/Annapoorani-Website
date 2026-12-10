@@ -65,7 +65,7 @@ def test_phase3_yield_and_reconciliation_flow():
                 RecipeSOP(dish_id=dish.id, ingredient_id=onion.id, quantity_per_base_unit=0.25, base_unit_count=1, version_number=1),
             ]
         )
-        menu = DailyMenu(service_date=date.today(), meal_service="lunch", status="draft")
+        menu = DailyMenu(service_date=date.today(), meal_service="lunch", status="published")
         db.add(menu)
         db.flush()
         db.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=1))

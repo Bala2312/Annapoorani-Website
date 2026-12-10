@@ -4,11 +4,40 @@ from sqlalchemy.orm import Session
 
 from app.core.security import require_permission
 from app.db.session import get_db
+from sqlalchemy import func
+
 from app.models.dish import Dish, DishComponent
+from app.models.ingredient import Ingredient
 from app.models.recipe import RecipeSOP
 from app.services.sop_service import SOPService
 
 router = APIRouter()
+
+
+def _validate_sop_rows(db: Session, is_combo: bool, rows: list[dict]) -> None:
+    if not rows:
+        raise HTTPException(status_code=422, detail="Add at least one ingredient or component to the SOP.")
+
+    seen_ids = set()
+    for row in rows:
+        try:
+            row_id = int(row["ingredient_id"])
+            quantity = float(row["quantity"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Each SOP row needs a valid item ID and quantity.") from exc
+        if row_id <= 0 or quantity <= 0:
+            raise HTTPException(status_code=422, detail="SOP item IDs and quantities must be positive.")
+        if row_id in seen_ids:
+            raise HTTPException(status_code=422, detail="SOP item IDs must be unique.")
+        seen_ids.add(row_id)
+        if is_combo:
+            exists = db.query(Dish.id).filter(Dish.id == row_id, Dish.is_active.is_(True)).first()
+            label = "component dish"
+        else:
+            exists = db.query(Ingredient.id).filter(Ingredient.id == row_id).first()
+            label = "ingredient"
+        if exists is None:
+            raise HTTPException(status_code=422, detail=f"Selected {label} does not exist or is inactive.")
 
 
 class DishCreateRequest(BaseModel):
@@ -16,7 +45,7 @@ class DishCreateRequest(BaseModel):
     name: str
     description: str = ""
     is_combo: bool = False
-    ingredient_rows: list[dict] = []  # Each dict: {ingredient_id: int, quantity: float, unit: str}
+    ingredient_rows: list[dict] = []
 
 
 class DishUpdateRequest(BaseModel):
@@ -24,13 +53,24 @@ class DishUpdateRequest(BaseModel):
     name: str
     description: str = ""
     is_combo: bool = False
-    ingredient_rows: list[dict] = []  # Each dict: {ingredient_id: int, quantity: float, unit: str}
+    ingredient_rows: list[dict] = []
 
 
 @router.get("/dishes")
 def list_dishes(db: Session = Depends(get_db), _: object = Depends(require_permission("sop"))):
     dishes = SOPService.list_dishes(db)
-    return {"dishes": [{"id": dish.id, "code": dish.code, "name": dish.name, "is_combo": dish.is_combo} for dish in dishes]}
+    return {
+        "dishes": [
+            {
+                "id": dish.id,
+                "code": dish.code,
+                "name": dish.name,
+                "is_combo": dish.is_combo,
+                "has_sop": bool(dish.components if dish.is_combo else dish.recipes),
+            }
+            for dish in dishes
+        ]
+    }
 
 
 @router.get("/dish/{dish_id}")
@@ -53,7 +93,11 @@ def get_dish(dish_id: int, db: Session = Depends(get_db), _: object = Depends(re
         ]
     else:
         # For base dish, we get the ingredients (RecipeSOP)
-        recipes = db.query(RecipeSOP).filter(RecipeSOP.dish_id == dish_id).all()
+        latest_version = db.query(func.max(RecipeSOP.version_number)).filter(RecipeSOP.dish_id == dish_id).scalar()
+        recipes = db.query(RecipeSOP).filter(
+            RecipeSOP.dish_id == dish_id,
+            RecipeSOP.version_number == latest_version,
+        ).all() if latest_version is not None else []
         ingredient_rows = [
             {
                 "ingredient_id": rec.ingredient_id,
@@ -75,6 +119,7 @@ def get_dish(dish_id: int, db: Session = Depends(get_db), _: object = Depends(re
 
 @router.post("/dish")
 def create_dish(payload: DishCreateRequest, db: Session = Depends(get_db), _: object = Depends(require_permission("sop"))):
+    _validate_sop_rows(db, payload.is_combo, payload.ingredient_rows)
     if db.query(Dish).filter((Dish.code == payload.code) | (Dish.name == payload.name)).first():
         raise HTTPException(status_code=400, detail="Dish with that code or name already exists")
 
@@ -108,6 +153,13 @@ def create_dish(payload: DishCreateRequest, db: Session = Depends(get_db), _: ob
             )
             db.add(recipe)
 
+    try:
+        if not SOPService.expand_dish_requirements(db, dish.id):
+            raise ValueError("SOP must resolve to at least one inventory ingredient.")
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     db.commit()
     db.refresh(dish)
     return {"message": "Dish created", "dish_id": dish.id, "code": dish.code, "name": dish.name}
@@ -115,6 +167,7 @@ def create_dish(payload: DishCreateRequest, db: Session = Depends(get_db), _: ob
 
 @router.put("/dish/{dish_id}")
 def update_dish(dish_id: int, payload: DishUpdateRequest, db: Session = Depends(get_db), _: object = Depends(require_permission("sop"))):
+    _validate_sop_rows(db, payload.is_combo, payload.ingredient_rows)
     dish = db.query(Dish).filter(Dish.id == dish_id).first()
     if not dish:
         raise HTTPException(status_code=404, detail="Dish not found")
@@ -125,21 +178,14 @@ def update_dish(dish_id: int, payload: DishUpdateRequest, db: Session = Depends(
     if existing:
         raise HTTPException(status_code=400, detail="Dish with that code or name already exists")
 
-    # Update the dish fields
+    was_combo = dish.is_combo
     dish.code = payload.code
     dish.name = payload.name
     dish.description = payload.description
     dish.is_combo = payload.is_combo
 
-    # Remove existing rows
     if dish.is_combo:
         db.query(DishComponent).filter(DishComponent.parent_dish_id == dish_id).delete()
-    else:
-        db.query(RecipeSOP).filter(RecipeSOP.dish_id == dish_id).delete()
-
-    # Add new rows
-    if dish.is_combo:
-        # Store as component dishes (DishComponent)
         for row in payload.ingredient_rows:
             component = DishComponent(
                 parent_dish_id=dish.id,
@@ -148,15 +194,25 @@ def update_dish(dish_id: int, payload: DishUpdateRequest, db: Session = Depends(
             )
             db.add(component)
     else:
-        # Store as ingredients (RecipeSOP)
+        if was_combo:
+            db.query(DishComponent).filter(DishComponent.parent_dish_id == dish_id).delete()
+        latest_version = db.query(func.max(RecipeSOP.version_number)).filter(RecipeSOP.dish_id == dish_id).scalar() or 0
         for row in payload.ingredient_rows:
             recipe = RecipeSOP(
                 dish_id=dish.id,
                 ingredient_id=row["ingredient_id"],
                 quantity_per_base_unit=row["quantity"],
-                base_unit_count=1  # Assuming 1, as the frontend does not provide base_unit_count
+                base_unit_count=1,
+                version_number=int(latest_version) + 1,
             )
             db.add(recipe)
+
+    try:
+        if not SOPService.expand_dish_requirements(db, dish.id):
+            raise ValueError("SOP must resolve to at least one inventory ingredient.")
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     db.commit()
     db.refresh(dish)

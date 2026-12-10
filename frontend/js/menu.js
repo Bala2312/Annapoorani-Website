@@ -2,34 +2,52 @@ const FALLBACK_DISHES = [
   {
     id: 1,
     name: 'Idli',
-    image: '/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/IDLI.jpg',
+    image: '/assets/images/dishes/IDLI.jpg',
     description: 'Soft, fluffy rice-lentil cakes served with fresh chutney and sambar.',
     category: 'Breakfast'
   },
   {
     id: 2,
     name: 'Dosa',
-    image: '/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/DOSA.webp',
+    image: '/assets/images/dishes/DOSA.webp',
     description: 'Golden, crisp South Indian crepes prepared with traditional batter and care.',
     category: 'Classic'
   },
   {
     id: 3,
     name: 'Pongal',
-    image: '/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/PONGAL.jpg',
+    image: '/assets/images/dishes/PONGAL.jpg',
     description: 'A comforting rice-lentil preparation tempered with pepper, cumin and ghee.',
     category: 'Comfort'
   },
   {
     id: 4,
     name: 'Parotta',
-    image: '/FRONTEND-REFERENCE-SCREEENSHOTS/FOOD%20IMAGES/PAROTTA.jpg',
+    image: '/assets/images/dishes/PAROTTA.jpg',
     description: 'Layered, rich and satisfying — perfectly paired with house-made curries.',
     category: 'Flaky'
   }
 ];
 
-let cart = JSON.parse(localStorage.getItem('annapooraniCart') || '[]');
+let cart = [];
+let currentMenuLocked = false;
+
+try {
+  const storedCart = JSON.parse(localStorage.getItem('annapooraniCart') || '[]');
+  cart = Array.isArray(storedCart) ? storedCart : [];
+} catch (error) {
+  localStorage.removeItem('annapooraniCart');
+}
+
+function escapeHtml(value = '') {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[character]);
+}
 
 function normalizeDishName(name = '') {
   return String(name).trim().toLowerCase();
@@ -70,24 +88,28 @@ function renderMenuGrid(items = []) {
   const menuGrid = document.querySelector('#menuGrid');
   if (!menuGrid) return;
 
-  const fallback = items.length ? items : FALLBACK_DISHES;
+  if (!items.length) {
+    menuGrid.innerHTML = '<div class="empty-state"><h3>No menu is open yet</h3><p>Please check back after the kitchen publishes today\'s menu.</p></div>';
+    return;
+  }
 
-  menuGrid.innerHTML = fallback.map((dish) => {
+  menuGrid.innerHTML = items.map((dish) => {
     const dishName = dish.dish_name || dish.name || 'Dish';
     const dishId = dish.dish_id || dish.id || 0;
-    const image = dish.image || FALLBACK_DISHES.find((item) => normalizeDishName(item.name) === normalizeDishName(dishName))?.image || '/logo.jpg';
-    const description = dish.description || 'Freshly prepared vegetarian comfort food from the Sri Annapoorani kitchen.';
+    const presentation = FALLBACK_DISHES.find((item) => normalizeDishName(item.name) === normalizeDishName(dishName));
+    const image = presentation?.image || '/logo.jpg';
+    const description = escapeHtml(presentation?.description || 'Freshly prepared vegetarian comfort food from the Sri Annapoorani kitchen.');
     const category = dish.category || (dishName === 'Idli' ? 'Breakfast' : 'Chef favorite');
 
     return `
       <article class="food-card">
-        <img src="${image}" alt="${dishName}" />
+        <img src="${image}" alt="${escapeHtml(dishName)}" />
         <div class="food-card-body">
-          <div class="category-pill">${category}</div>
-          <h3 class="food-card-title">${dishName}</h3>
+          <div class="category-pill">${escapeHtml(category)}</div>
+          <h3 class="food-card-title">${escapeHtml(dishName)}</h3>
           <p class="food-card-copy">${description}</p>
           <div class="food-card-meta">
-            <button class="btn btn-primary" data-dish-id="${dishId}" data-dish-name="${dishName}">Add to Order</button>
+            <button class="btn btn-primary" data-dish-id="${Number(dishId)}" data-dish-name="${escapeHtml(dishName)}" ${currentMenuLocked ? 'disabled' : ''}>${currentMenuLocked ? 'Orders closed' : 'Add to Order'}</button>
           </div>
         </div>
       </article>
@@ -117,16 +139,17 @@ async function initializeMenu() {
       dish_id: item.dish_id,
       dish_name: item.dish_name,
       id: item.dish_id,
+      status: item.status,
       image: FALLBACK_DISHES.find((fallbackDish) => normalizeDishName(fallbackDish.name) === normalizeDishName(item.dish_name))?.image,
       description: 'Freshly prepared vegetarian comfort food from the Sri Annapoorani kitchen.',
       category: 'Chef favorite'
     }));
 
-    const curatedItems = items.filter((item) => FALLBACK_DISHES.some((fallbackDish) => normalizeDishName(fallbackDish.name) === normalizeDishName(item.dish_name)));
-    renderMenuGrid(curatedItems.length ? curatedItems : FALLBACK_DISHES);
+    currentMenuLocked = items.some((item) => item.status === 'locked');
+    renderMenuGrid(items);
   } catch (error) {
-    console.warn('Menu fetch failed; using premium local fallback items.', error);
-    renderMenuGrid(FALLBACK_DISHES);
+    const message = window.ui.sanitizeUserError(error, 'The menu is temporarily unavailable.');
+    menuGrid.innerHTML = `<div class="empty-state"><h3>Unable to load today\'s menu</h3><p>${escapeHtml(message)}</p></div>`;
   }
 }
 
@@ -181,7 +204,7 @@ function showCartModal() {
             ${items.map((item) => `
               <div class="list-group-item d-flex justify-content-between align-items-center">
                 <div>
-                  <strong>${item.dishName}</strong>
+                    <strong>${escapeHtml(item.dishName)}</strong>
                   <div class="text-muted">Qty: ${item.quantity}</div>
                 </div>
                 <span class="badge bg-secondary">${item.quantity}</span>
