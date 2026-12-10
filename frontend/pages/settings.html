@@ -56,27 +56,17 @@
         <div class="page-shell">
           <div class="page-header">
             <div>
-              <h2>Preferences</h2>
-              <p>Operational thresholds, service rules, and access definitions.</p>
+              <h2>Configuration status</h2>
+              <p>Read-only view of server-configured business operations. Update settings through protected deployment configuration.</p>
             </div>
           </div>
 
+          <div id="settingsStatus" class="alert alert-info d-none" role="status" aria-live="polite"></div>
           <div class="row g-4">
             <div class="col-lg-5">
               <div class="form-card">
-                <h5>Kitchen configuration</h5>
-                <form id="settingsForm">
-                  <div class="mb-3">
-                    <label class="form-label" for="reorderThreshold">Reorder threshold</label>
-                    <input id="reorderThreshold" type="number" class="form-control" min="0" value="5" />
-                  </div>
-                  <div class="mb-3">
-                    <label class="form-label" for="breakfastCutoff">Breakfast cutoff</label>
-                    <input id="breakfastCutoff" type="time" class="form-control" value="10:30" />
-                  </div>
-                  <button class="btn btn-primary" type="submit">Save settings</button>
-                  <div id="settingsStatus" class="alert alert-info mt-3 d-none"></div>
-                </form>
+                <h5>Business operations</h5>
+                <dl id="operationalSettings" class="mb-0"></dl>
               </div>
             </div>
 
@@ -86,15 +76,16 @@
                 <div class="table-responsive">
                   <table class="table">
                     <thead>
-                      <tr>
-                        <th>Role</th>
-                        <th>Scope</th>
-                      </tr>
+                      <tr><th>Role</th><th>Permissions</th></tr>
                     </thead>
                     <tbody id="roleSummary"></tbody>
                   </table>
                 </div>
               </div>
+            </div>
+            <div class="table-card mt-4">
+              <h5>Owner configuration still required</h5>
+              <ul id="pendingOwnerInputs" class="mb-0"></ul>
             </div>
           </div>
         </div>

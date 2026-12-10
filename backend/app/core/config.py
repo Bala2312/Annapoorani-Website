@@ -1,12 +1,23 @@
+import json
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
+from sqlalchemy.engine import make_url
 
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 APP_NAME = os.getenv("APP_NAME", "Cloud Kitchen Inventory & AI Management System")
 APP_ENV = os.getenv("APP_ENV", "development")
+DEPLOYMENT_ENV = os.getenv("DEPLOYMENT_ENV", APP_ENV).strip().lower()
+_VALID_ENVS = {"development", "test", "staging", "production"}
+if APP_ENV not in _VALID_ENVS:
+    raise RuntimeError(f"APP_ENV must be one of: {', '.join(sorted(_VALID_ENVS))}.")
+if DEPLOYMENT_ENV not in _VALID_ENVS:
+    raise RuntimeError(f"DEPLOYMENT_ENV must be one of: {', '.join(sorted(_VALID_ENVS))}.")
+if (APP_ENV in {"staging", "production"} or DEPLOYMENT_ENV in {"staging", "production"}) and APP_ENV != DEPLOYMENT_ENV:
+    raise RuntimeError("APP_ENV and DEPLOYMENT_ENV must match in staging and production.")
 
 if APP_ENV == "test" and not os.getenv("DATABASE_URL"):
     DATABASE_URL = "sqlite:///./cloud_kitchen_test.db"
@@ -15,37 +26,141 @@ else:
         "DATABASE_URL",
         "sqlite:///./cloud_kitchen_dev.db" if APP_ENV == "development" else "",
     )
+def validate_test_startup(app_env: str, deployment_env: str, database_url: str, reset_enabled: bool) -> None:
+    if app_env != "test":
+        return
+    if deployment_env in {"staging", "production"}:
+        raise RuntimeError("APP_ENV=test is prohibited in a staging or production deployment.")
+    database = make_url(database_url).database
+    if make_url(database_url).get_backend_name() != "sqlite":
+        raise RuntimeError("APP_ENV=test may only use an isolated SQLite database.")
+    if database not in {None, ":memory:"} and not Path(database).name.lower().endswith(("_test.db", "_test.sqlite3")):
+        raise RuntimeError("Test-mode SQLite files must have a *_test.db or *_test.sqlite3 name.")
+    if not reset_enabled:
+        raise RuntimeError("APP_ENV=test requires ALLOW_TEST_DATABASE_RESET=true.")
+
+
+validate_test_startup(
+    APP_ENV,
+    DEPLOYMENT_ENV,
+    DATABASE_URL,
+    os.getenv("ALLOW_TEST_DATABASE_RESET", "").strip().lower() == "true",
+)
 
 SECRET_KEY = os.getenv("SECRET_KEY", "")
 ALGORITHM = os.getenv("ALGORITHM", os.getenv("JWT_ALGORITHM", "HS256"))
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15" if APP_ENV in {"production", "staging"} else "60"))
 POSTGRES_DB = os.getenv("POSTGRES_DB", "cloud_kitchen")
 POSTGRES_USER = os.getenv("POSTGRES_USER", "postgres")
 POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "postgres")
 POSTGRES_HOST = os.getenv("POSTGRES_HOST", "localhost")
 POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5432")
-CORS_ALLOW_ORIGINS = os.getenv(
-    "CORS_ALLOW_ORIGINS",
-    "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000",
-).split(",")
+CORS_ALLOW_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "CORS_ALLOW_ORIGINS",
+        "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000",
+    ).split(",")
+    if origin.strip()
+]
 
 SMS_PROVIDER = os.getenv("SMS_PROVIDER", "mock" if APP_ENV == "test" else "").strip().lower()
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
 TWILIO_PHONE_NUMBER = os.getenv("TWILIO_PHONE_NUMBER", "").strip()
+SMS_CONFIGURED = SMS_PROVIDER == "twilio" and all(
+    (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER)
+)
 DEVELOPMENT_OTP_EXPOSE = os.getenv("DEVELOPMENT_OTP_EXPOSE", "false").lower() == "true"
+ALLOW_STAFF_REGISTRATION = os.getenv(
+    "ALLOW_STAFF_REGISTRATION",
+    "true" if APP_ENV in {"development", "test"} else "false",
+).strip().lower() == "true"
+ROLE_PERMISSIONS_JSON = os.getenv("ROLE_PERMISSIONS_JSON", "").strip()
 
+BUSINESS_TIMEZONE = os.getenv("BUSINESS_TIMEZONE", "Asia/Kolkata").strip()
+SERVICE_DAY_CUTOFF = os.getenv("SERVICE_DAY_CUTOFF", "00:00").strip()
+BUSINESS_PHONE = os.getenv("BUSINESS_PHONE", "").strip()
+BUSINESS_EMAIL = os.getenv("BUSINESS_EMAIL", "").strip()
+ORDER_CONFIRMATION_MODE = os.getenv("ORDER_CONFIRMATION_MODE", "unconfigured").strip().lower()
+PAYMENT_MODE = os.getenv("PAYMENT_MODE", "unconfigured").strip().lower()
+MARKET_PRICE_SOURCE = os.getenv("MARKET_PRICE_SOURCE", "").strip()
+BUSINESS_CURRENCY = os.getenv("BUSINESS_CURRENCY", "").strip().upper()
+MONITORING_DSN = os.getenv("MONITORING_DSN", "").strip()
+EXPENSE_CATEGORIES = [
+    category.strip()
+    for category in os.getenv("EXPENSE_CATEGORIES", "").split(",")
+    if category.strip()
+]
+
+try:
+    ZoneInfo(BUSINESS_TIMEZONE)
+except ZoneInfoNotFoundError as exc:
+    raise RuntimeError("BUSINESS_TIMEZONE must name a valid IANA timezone.") from exc
+
+try:
+    _cutoff_hour, _cutoff_minute = (int(value) for value in SERVICE_DAY_CUTOFF.split(":"))
+    if not (0 <= _cutoff_hour <= 23 and 0 <= _cutoff_minute <= 59):
+        raise ValueError
+except ValueError as exc:
+    raise RuntimeError("SERVICE_DAY_CUTOFF must use HH:MM in 24-hour time.") from exc
+
+_policies_raw = os.getenv("OPERATIONAL_POLICIES_JSON", "").strip()
+try:
+    OPERATIONAL_POLICIES = json.loads(_policies_raw) if _policies_raw else {}
+except json.JSONDecodeError as exc:
+    raise RuntimeError("OPERATIONAL_POLICIES_JSON must contain valid JSON.") from exc
+if not isinstance(OPERATIONAL_POLICIES, dict):
+    raise RuntimeError("OPERATIONAL_POLICIES_JSON must be a JSON object.")
+
+PUBLIC_ORDER_RATE_LIMIT = int(os.getenv("PUBLIC_ORDER_RATE_LIMIT", "30"))
+PUBLIC_ORDER_RATE_WINDOW_SECONDS = int(os.getenv("PUBLIC_ORDER_RATE_WINDOW_SECONDS", "60"))
+if PUBLIC_ORDER_RATE_LIMIT < 1 or PUBLIC_ORDER_RATE_WINDOW_SECONDS < 1:
+    raise RuntimeError("Public-order rate-limit values must be positive integers.")
+AUTH_RATE_LIMIT = int(os.getenv("AUTH_RATE_LIMIT", "5"))
+OTP_RATE_LIMIT = int(os.getenv("OTP_RATE_LIMIT", "3"))
+AUTH_RATE_WINDOW_SECONDS = int(os.getenv("AUTH_RATE_WINDOW_SECONDS", "300"))
+if min(AUTH_RATE_LIMIT, OTP_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS) < 1:
+    raise RuntimeError("Authentication rate-limit values must be positive integers.")
+PUBLIC_ORDERING_ENABLED = os.getenv(
+    "PUBLIC_ORDERING_ENABLED",
+    "true" if APP_ENV in {"development", "test"} else "false",
+).strip().lower() == "true"
+PUBLIC_ORDERING_ENABLED = PUBLIC_ORDERING_ENABLED and APP_ENV in {"development", "test"}
+
+if ORDER_CONFIRMATION_MODE not in {"unconfigured", "manual", "automatic"}:
+    raise RuntimeError("ORDER_CONFIRMATION_MODE must be unconfigured, manual, or automatic.")
+if PAYMENT_MODE not in {"unconfigured", "manual", "online"}:
+    raise RuntimeError("PAYMENT_MODE must be unconfigured, manual, or online.")
 
 def validate_runtime_configuration() -> None:
     """Fail closed for deployable environments; development remains explicit."""
     if APP_ENV in {"production", "staging"}:
+        if DEPLOYMENT_ENV == "test":
+            raise RuntimeError("A staging or production build cannot run with DEPLOYMENT_ENV=test.")
         if not SECRET_KEY or SECRET_KEY == "change-me-in-production" or len(SECRET_KEY) < 32:
             raise RuntimeError("SECRET_KEY must be a unique value of at least 32 characters outside development.")
-        if not DATABASE_URL or DATABASE_URL.startswith("sqlite"):
+        if not DATABASE_URL or make_url(DATABASE_URL).get_backend_name() != "postgresql":
             raise RuntimeError("A PostgreSQL DATABASE_URL is required outside development.")
-        if "postgres:postgres@" in DATABASE_URL:
+        parsed_database_url = make_url(DATABASE_URL)
+        if parsed_database_url.username == "postgres" and parsed_database_url.password == "postgres":
             raise RuntimeError("Default PostgreSQL credentials are not permitted outside development.")
+        if not CORS_ALLOW_ORIGINS or "*" in CORS_ALLOW_ORIGINS:
+            raise RuntimeError("Production CORS_ALLOW_ORIGINS must contain explicit website origins.")
+        if any("localhost" in origin or "127.0.0.1" in origin for origin in CORS_ALLOW_ORIGINS):
+            raise RuntimeError("Localhost CORS origins are not permitted outside development.")
+        if ACCESS_TOKEN_EXPIRE_MINUTES < 1 or ACCESS_TOKEN_EXPIRE_MINUTES > 60:
+            raise RuntimeError("ACCESS_TOKEN_EXPIRE_MINUTES must be between 1 and 60 outside development.")
+        if SMS_PROVIDER == "twilio" and not all((TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER)):
+            raise RuntimeError("Twilio SMS requires an account SID, auth token, and sender number.")
+        if SMS_PROVIDER == "mock" or DEVELOPMENT_OTP_EXPOSE:
+            raise RuntimeError("Mock SMS and development OTP disclosure are prohibited outside development.")
+        if os.getenv("PUBLIC_ORDERING_ENABLED", "").strip().lower() == "true":
+            raise RuntimeError(
+                "Public ordering cannot be enabled in production until real dish prices, taxes, delivery fees, "
+                "and payment/confirmation policies are implemented and configured."
+            )
 
 
-if APP_ENV not in {"development", "test"}:
+if APP_ENV in {"production", "staging"}:
     validate_runtime_configuration()

@@ -16,6 +16,7 @@ class NotificationService:
         entity_type: str = "",
         entity_id: int = 0,
         user_id: int | None = None,
+        commit: bool = True,
     ) -> Notification:
         alert = Notification(
             user_id=user_id,
@@ -26,7 +27,9 @@ class NotificationService:
             entity_id=entity_id,
         )
         db.add(alert)
-        db.commit()
+        db.flush()
+        if commit:
+            db.commit()
         db.refresh(alert)
         return alert
 

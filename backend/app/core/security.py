@@ -22,10 +22,10 @@ def verify_password(password: str, password_hash: str) -> bool:
     return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
 
 
-def create_access_token(subject: str, expires_delta: int | None = None) -> str:
-    ttl_minutes = expires_delta or ACCESS_TOKEN_EXPIRE_MINUTES
+def create_access_token(subject: str, expires_delta: int | None = None, token_version: int = 0) -> str:
+    ttl_minutes = expires_delta if expires_delta is not None else ACCESS_TOKEN_EXPIRE_MINUTES
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
-    payload = {"sub": subject, "exp": expires_at}
+    payload = {"sub": subject, "exp": expires_at, "ver": token_version}
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
@@ -55,7 +55,8 @@ async def get_current_user(
         )
 
     user = db.query(User).filter(User.username == username).first()
-    if not user or not user.is_active:
+    token_version = payload.get("ver", 0)
+    if not user or not user.is_active or token_version != user.token_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",

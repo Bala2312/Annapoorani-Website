@@ -8,7 +8,7 @@ from app.models.ai_learning import LearningObservation
 from app.models.ingredient import Ingredient
 from app.models.inventory import InventoryMovement
 from app.models.menu import DailyMenu
-from app.models.order import Order, OrderItem
+from app.models.order import Order
 from app.models.production import ProductionBatch, StockConsumption
 from app.services.audit_service import AuditService
 from app.services.notification_service import NotificationService
@@ -75,7 +75,10 @@ class ProductionService:
             }
 
         history_by_ingredient: dict[int, list[LearningObservation]] = defaultdict(list)
-        historical_rows = db.query(LearningObservation).filter(LearningObservation.model_name == model_name).all()
+        historical_rows = db.query(LearningObservation).filter(
+            LearningObservation.model_name == model_name,
+            LearningObservation.observation_type == "actual_ingredient_consumption",
+        ).all()
         for row in historical_rows:
             if row.ingredient_id is not None:
                 history_by_ingredient[int(row.ingredient_id)].append(row)
@@ -142,7 +145,7 @@ class ProductionService:
         }
 
     @staticmethod
-    def create_production_batches(db: Session, daily_menu_id: int):
+    def create_production_batches(db: Session, daily_menu_id: int, commit: bool = True):
         daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
         if not daily_menu:
             raise ValueError("Daily menu not found.")
@@ -156,8 +159,10 @@ class ProductionService:
                 .first()
             )
             if existing is not None:
-                existing.planned_quantity = float(quantity)
-                existing.status = "planned"
+                if existing.status == "planned":
+                    existing.planned_quantity = float(quantity)
+                elif existing.planned_quantity != float(quantity):
+                    raise ValueError("Production demand cannot change after inventory allocation.")
                 created_batches.append(existing)
                 continue
 
@@ -182,7 +187,8 @@ class ProductionService:
             )
             created_batches.append(batch)
 
-        db.commit()
+        if commit:
+            db.commit()
         return [
             {
                 "batch_id": batch.id,
@@ -235,10 +241,12 @@ class ProductionService:
         )
 
     @staticmethod
-    def allocate_inventory_for_service(db: Session, daily_menu_id: int):
-        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
+    def allocate_inventory_for_service(db: Session, daily_menu_id: int, commit: bool = True):
+        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).with_for_update().first()
         if not daily_menu:
             raise ValueError("Daily menu not found.")
+        if daily_menu.status != "locked":
+            raise ValueError("Lock service orders before allocating inventory.")
 
         requirements = ProductionService.aggregate_requirements_for_service(db, daily_menu_id)["ingredients"]
         allocation_rows = []
@@ -253,31 +261,52 @@ class ProductionService:
                 allocated = min(required, available)
                 shortage = max(0.0, required - available)
 
-                if ProductionService._movement_exists(db, daily_menu_id, ingredient.id, "ALLOCATION"):
+                previous_allocation = (
+                    db.query(InventoryMovement)
+                    .filter(
+                        InventoryMovement.reference_type == "service_lock",
+                        InventoryMovement.reference_id == str(daily_menu_id),
+                        InventoryMovement.ingredient_id == ingredient.id,
+                        InventoryMovement.movement_type == "ALLOCATION",
+                    )
+                    .first()
+                )
+                if previous_allocation is not None:
+                    prior_allocated = -float(previous_allocation.quantity_delta)
+                    prior_shortage = (
+                        db.query(InventoryMovement)
+                        .filter(
+                            InventoryMovement.reference_type == "service_lock",
+                            InventoryMovement.reference_id == str(daily_menu_id),
+                            InventoryMovement.ingredient_id == ingredient.id,
+                            InventoryMovement.movement_type == "SHORTAGE",
+                        )
+                        .first()
+                    )
                     allocation_rows.append(
                         {
                             "ingredient_id": ingredient.id,
                             "ingredient_code": ingredient.code,
-                            "allocated": 0.0,
-                            "shortage": shortage,
+                            "required": required,
+                            "allocated": prior_allocated,
+                            "shortage": max(0.0, required - prior_allocated) if prior_shortage else 0.0,
                             "available": available,
                             "status": "already_allocated",
                         }
                     )
                     continue
 
-                if allocated > 0:
-                    ingredient.current_stock = available - allocated
-                    db.add(
-                        InventoryMovement(
-                            ingredient_id=ingredient.id,
-                            movement_type="ALLOCATION",
-                            quantity_delta=-allocated,
-                            reference_type="service_lock",
-                            reference_id=str(daily_menu_id),
-                            notes=f"Allocated for daily menu {daily_menu_id}",
-                        )
+                ingredient.current_stock = available - allocated
+                db.add(
+                    InventoryMovement(
+                        ingredient_id=ingredient.id,
+                        movement_type="ALLOCATION",
+                        quantity_delta=-allocated,
+                        reference_type="service_lock",
+                        reference_id=str(daily_menu_id),
+                        notes=f"Allocated for daily menu {daily_menu_id}",
                     )
+                )
 
                 if shortage > 0:
                     db.add(
@@ -297,6 +326,7 @@ class ProductionService:
                         title="Shortage Alert",
                         entity_type="ingredient",
                         entity_id=ingredient.id,
+                        commit=commit,
                     )
 
                 allocation_rows.append(
@@ -316,7 +346,8 @@ class ProductionService:
                     entity_id=ingredient.id,
                     details={"daily_menu_id": daily_menu_id, "allocated": allocated, "shortage": shortage},
                 )
-            db.commit()
+            if commit:
+                db.commit()
         except Exception:
             db.rollback()
             raise
@@ -325,17 +356,25 @@ class ProductionService:
 
     @staticmethod
     def lock_and_allocate_service(db: Session, daily_menu_id: int):
-        OrderService.lock_service_orders(db, daily_menu_id)
-        requirement_summary = ProductionService.aggregate_requirements_for_service(db, daily_menu_id)
-        batches = ProductionService.create_production_batches(db, daily_menu_id)
-        allocations = ProductionService.allocate_inventory_for_service(db, daily_menu_id)
+        try:
+            OrderService.lock_service_orders(db, daily_menu_id, commit=False)
+            requirement_summary = ProductionService.aggregate_requirements_for_service(db, daily_menu_id)
+            batches = ProductionService.create_production_batches(db, daily_menu_id, commit=False)
+            allocations = ProductionService.allocate_inventory_for_service(db, daily_menu_id, commit=False)
 
-        for batch_payload in batches:
-            batch = db.query(ProductionBatch).filter(ProductionBatch.id == batch_payload["batch_id"]).first()
-            if batch and batch.status == "planned":
-                batch.status = "allocated"
-            ProductionService.build_stock_consumptions_for_batch(db, batch.id)
-        db.commit()
+            allocated_by_ingredient = {
+                int(row["ingredient_id"]): float(row["allocated"])
+                for row in allocations["allocations"]
+            }
+            ProductionService.build_stock_consumptions_for_service(db, daily_menu_id, allocated_by_ingredient)
+            for batch_payload in batches:
+                batch = db.query(ProductionBatch).filter(ProductionBatch.id == batch_payload["batch_id"]).first()
+                if batch and batch.status == "planned":
+                    batch.status = "allocated"
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
 
         return {
             "daily_menu_id": daily_menu_id,
@@ -345,31 +384,53 @@ class ProductionService:
         }
 
     @staticmethod
-    def build_stock_consumptions_for_batch(db: Session, batch_id: int):
-        batch = db.query(ProductionBatch).filter(ProductionBatch.id == batch_id).first()
-        if not batch:
-            raise ValueError("Production batch not found.")
+    def build_stock_consumptions_for_service(db: Session, daily_menu_id: int, allocated_by_ingredient: dict[int, float]):
+        batches = (
+            db.query(ProductionBatch)
+            .filter(ProductionBatch.daily_menu_id == daily_menu_id)
+            .order_by(ProductionBatch.id.asc())
+            .all()
+        )
+        requirements_by_batch: dict[int, dict[int, float]] = {}
+        required_totals: dict[int, float] = defaultdict(float)
+        for batch in batches:
+            try:
+                snapshot = json.loads(batch.sop_snapshot or "{}")
+                requirements = {int(key): float(value) for key, value in snapshot.items()}
+            except (ValueError, TypeError, AttributeError):
+                requirements = SOPService.expand_dish_requirements(db, batch.dish_id, batch.planned_quantity)
+            requirements_by_batch[batch.id] = requirements
+            for ingredient_id, required in requirements.items():
+                required_totals[ingredient_id] += required
 
-        try:
-            requirements = {int(key): float(value) for key, value in json.loads(batch.sop_snapshot or "{}").items()}
-        except (ValueError, TypeError):
-            requirements = SOPService.expand_dish_requirements(db, batch.dish_id, batch.planned_quantity)
-        for ingredient_id, quantity in requirements.items():
-            existing = (
-                db.query(StockConsumption)
-                .filter(StockConsumption.production_batch_id == batch.id, StockConsumption.ingredient_id == ingredient_id)
-                .first()
-            )
-            if existing:
-                existing.quantity_allocated = quantity
-                continue
-            db.add(
-                StockConsumption(
-                    production_batch_id=batch.id,
-                    ingredient_id=ingredient_id,
-                    quantity_allocated=quantity,
-                    quantity_used=0.0,
+        created = 0
+        for batch in batches:
+            for ingredient_id, required in requirements_by_batch[batch.id].items():
+                existing = (
+                    db.query(StockConsumption)
+                    .filter(
+                        StockConsumption.production_batch_id == batch.id,
+                        StockConsumption.ingredient_id == ingredient_id,
+                    )
+                    .first()
                 )
-            )
-        db.commit()
-        return {"batch_id": batch.id, "consumptions": len(requirements)}
+                if existing is not None:
+                    continue
+                total_required = required_totals[ingredient_id]
+                service_allocated = float(allocated_by_ingredient.get(ingredient_id, 0.0))
+                allocated = service_allocated * required / total_required if total_required > 0 else 0.0
+                db.add(
+                    StockConsumption(
+                        production_batch_id=batch.id,
+                        ingredient_id=ingredient_id,
+                        quantity_required=required,
+                        quantity_allocated=allocated,
+                        quantity_used=0.0,
+                        quantity_returned=0.0,
+                        quantity_wasted=0.0,
+                        quantity_shortage=0.0,
+                        usage_source="estimated",
+                    )
+                )
+                created += 1
+        return {"daily_menu_id": daily_menu_id, "consumptions": created}

@@ -29,9 +29,12 @@ class StockConsumption(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     production_batch_id: Mapped[int] = mapped_column(ForeignKey("production_batches.id"), nullable=False, index=True)
     ingredient_id: Mapped[int] = mapped_column(ForeignKey("ingredients.id"), nullable=False, index=True)
+    quantity_required: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     quantity_allocated: Mapped[float] = mapped_column(Float, nullable=False)
     quantity_used: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     quantity_returned: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     quantity_wasted: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    quantity_shortage: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    usage_source: Mapped[str] = mapped_column(String(30), default="estimated", nullable=False)
 
     production_batch: Mapped[ProductionBatch] = relationship(back_populates="consumptions")

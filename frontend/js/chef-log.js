@@ -1,57 +1,19 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const pendingList = document.querySelector('#pendingLogList');
   const statusAlert = document.querySelector('#chefLogStatus');
-  let ingredients = [];
+
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[character]);
 
   function setStatus(message, variant = 'info') {
     if (!statusAlert) return;
     statusAlert.textContent = message;
     statusAlert.className = `alert alert-${variant} mt-3 ${message ? '' : 'd-none'}`;
-  }
-
-  async function loadIngredients() {
-    try {
-      const data = await window.api.apiRequest('/inventory/stock');
-      ingredients = (data.stock || []).map(item => ({
-        id: item.id,
-        name: item.name,
-        unit: item.unit
-      }));
-    } catch (error) {
-      console.error('Failed to load ingredients', error);
-    }
-  }
-
-  function addWasteRow(container, batchId) {
-    const row = document.createElement('div');
-    row.className = 'row mb-2 waste-row';
-    row.innerHTML = `
-      <div class="col-md-5">
-        <select class="form-select form-select-sm waste-ingredient" required>
-          <option value="">Select ingredient</option>
-          ${ingredients.map(ing => `<option value="${ing.id}">${ing.name}</option>`).join('')}
-        </select>
-      </div>
-      <div class="col-md-4">
-        <input type="number" class="form-control form-control-sm waste-quantity" placeholder="Quantity" step="0.01" min="0" required />
-      </div>
-      <div class="col-md-2">
-        <input type="text" class="form-control form-control-sm waste-unit" placeholder="Unit" readonly />
-      </div>
-      <div class="col-md-1">
-        <button type="button" class="btn btn-sm btn-outline-danger remove-waste">×</button>
-      </div>
-    `;
-
-    row.querySelector('.waste-ingredient').addEventListener('change', (e) => {
-      const ing = ingredients.find(i => i.id == e.target.value);
-      if (ing) {
-        row.querySelector('.waste-unit').value = ing.unit;
-      }
-    });
-
-    row.querySelector('.remove-waste').addEventListener('click', () => row.remove());
-    container.appendChild(row);
   }
 
   async function loadPending() {
@@ -68,8 +30,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       pendingList.innerHTML = logs.map(log => `
         <div class="card mb-3">
           <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Batch ${log.batch_id}</h5>
-            <span class="badge bg-secondary">${log.status || 'Pending'}</span>
+            <h5 class="mb-0">Batch ${Number(log.batch_id)}</h5>
+            <span class="badge bg-secondary">${escapeHtml(log.status || 'Pending')}</span>
           </div>
           <div class="card-body">
             <p class="mb-3"><strong>Planned Quantity:</strong> ${Number(log.planned_quantity).toFixed(1)} units</p>
@@ -77,33 +39,36 @@ document.addEventListener('DOMContentLoaded', async () => {
               <div class="row mb-3">
                 <div class="col-md-6">
                   <label class="form-label fw-bold">Actual Yield *</label>
-                  <input type="number" class="form-control" name="actual_yield" step="0.1" min="0" required />
-                  <small class="form-text text-muted">Enter the actual quantity produced, including any extra plates. This helps refine future ingredient estimates.</small>
-                </div>
-                <div class="col-md-6">
-                  <label class="form-label fw-bold">Waste Category</label>
-                  <select class="form-select" name="waste_category">
-                    <option value="">No waste</option>
-                    <option value="overproduction">Overproduction</option>
-                    <option value="spillage">Spillage</option>
-                    <option value="quality">Quality Issue</option>
-                    <option value="ingredient_quality">Ingredient Quality</option>
-                    <option value="cooking_loss">Cooking Loss</option>
-                    <option value="other">Other</option>
-                  </select>
+                  <input type="number" class="form-control" name="actual_yield" step="any" min="0" required />
+                  <small class="form-text text-muted">Record the actual yield. Yield history is evaluated separately; measured ingredient quantities drive ingredient recommendations.</small>
                 </div>
               </div>
 
-              <div class="mb-3">
-                <label class="form-label fw-bold">Structured Waste Entry</label>
-                <div class="waste-container" data-batch-id="${log.batch_id}"></div>
-                <button type="button" class="btn btn-sm btn-outline-primary mt-2 add-waste-btn" data-batch-id="${log.batch_id}">+ Add Waste Item</button>
-              </div>
+              <h6>Measured ingredient quantities</h6>
+              <p class="text-muted">Use the stock unit shown. Record consumed, returned, and wasted quantities for each ingredient. These entries update inventory.</p>
+              ${(log.ingredients || []).length ? `
+                <div class="table-responsive mb-3">
+                  <table class="table table-sm align-middle">
+                    <thead><tr><th>Ingredient</th><th>Allocated</th><th>Consumed *</th><th>Returned *</th><th>Wasted *</th></tr></thead>
+                    <tbody>
+                      ${log.ingredients.map((item) => `
+                        <tr class="usage-row" data-ingredient-id="${Number(item.ingredient_id)}">
+                          <td>${escapeHtml(item.ingredient_name)} <small>(${escapeHtml(item.unit)})</small></td>
+                          <td>${Number(item.quantity_allocated).toFixed(3)} / ${Number(item.quantity_required).toFixed(3)} ${escapeHtml(item.unit)}</td>
+                          <td><input type="number" class="form-control form-control-sm quantity-used" min="0" step="any" required aria-label="Consumed ${escapeHtml(item.ingredient_name)}" /></td>
+                          <td><input type="number" class="form-control form-control-sm quantity-returned" min="0" step="any" required aria-label="Returned ${escapeHtml(item.ingredient_name)}" /></td>
+                          <td><input type="number" class="form-control form-control-sm quantity-wasted" min="0" step="any" required aria-label="Wasted ${escapeHtml(item.ingredient_name)}" /></td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : '<div class="alert alert-warning">No stock allocation was recorded for this batch. Verify production allocation before logging ingredient usage.</div>'}
 
               <div class="mb-3">
                 <label class="form-label fw-bold">Additional Remarks</label>
-                <textarea class="form-control" name="remarks" rows="4" placeholder="Example: 400ml sambhar wasted due to spillage. Quality was excellent otherwise."></textarea>
-                <small class="form-text text-muted">You can also describe waste in text (e.g., "Tomato 2kg, Onion 500g")</small>
+                <textarea class="form-control" name="remarks" rows="4" maxlength="500" placeholder="Describe yield, quality, process issues, or other observations."></textarea>
+                <small class="form-text text-muted">Remarks are retained for review; only structured quantities affect inventory or model training.</small>
               </div>
 
               <button type="submit" class="btn btn-primary">Submit Yield Log</button>
@@ -112,33 +77,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         </div>
       `).join('');
 
-      document.querySelectorAll('.add-waste-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          const batchId = e.target.dataset.batchId;
-          const container = document.querySelector(`.waste-container[data-batch-id="${batchId}"]`);
-          addWasteRow(container, batchId);
-        });
-      });
-
       document.querySelectorAll('.yield-form').forEach(form => {
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           const batchId = Number(form.dataset.batchId);
           const actualYield = Number(form.querySelector('[name="actual_yield"]').value);
           const remarks = form.querySelector('[name="remarks"]').value.trim();
-          const wasteCategory = form.querySelector('[name="waste_category"]').value;
 
-          const wasteContainer = form.querySelector('.waste-container');
-          const structuredWaste = [];
-          wasteContainer.querySelectorAll('.waste-row').forEach(row => {
-            const ingredientId = row.querySelector('.waste-ingredient').value;
-            const quantity = row.querySelector('.waste-quantity').value;
-            if (ingredientId && quantity) {
-              structuredWaste.push({
-                ingredient_id: Number(ingredientId),
-                wasted_quantity: Number(quantity)
-              });
-            }
+          const structuredUsage = [];
+          form.querySelectorAll('.usage-row').forEach(row => {
+            structuredUsage.push({
+              ingredient_id: Number(row.dataset.ingredientId),
+              quantity_used: Number(row.querySelector('.quantity-used').value),
+              quantity_returned: Number(row.querySelector('.quantity-returned').value),
+              quantity_wasted: Number(row.querySelector('.quantity-wasted').value)
+            });
           });
 
           const submitBtn = form.querySelector('button[type="submit"]');
@@ -151,8 +104,8 @@ document.addEventListener('DOMContentLoaded', async () => {
               body: JSON.stringify({
                 production_batch_id: batchId,
                 actual_yield: actualYield,
-                remarks: `[${wasteCategory || 'general'}] ${remarks}`,
-                structured_waste: structuredWaste
+                remarks,
+                structured_usage: structuredUsage
               })
             });
 
@@ -176,6 +129,5 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  await loadIngredients();
   await loadPending();
 });

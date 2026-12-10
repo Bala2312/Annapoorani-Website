@@ -13,37 +13,6 @@ class InventoryService:
     @staticmethod
     def get_stock_summary(db: Session):
         items = db.query(Ingredient).all()
-        if not items:
-            db.add_all(
-                [
-                    Ingredient(
-                        code="TOMATO",
-                        name="Tomato",
-                        unit="kg",
-                        category="vegetable",
-                        current_stock=25.0,
-                        reorder_threshold=8.0,
-                    ),
-                    Ingredient(
-                        code="ONION",
-                        name="Onion",
-                        unit="kg",
-                        category="vegetable",
-                        current_stock=20.0,
-                        reorder_threshold=6.0,
-                    ),
-                    Ingredient(
-                        code="CHICKEN",
-                        name="Chicken",
-                        unit="kg",
-                        category="protein",
-                        current_stock=18.0,
-                        reorder_threshold=5.0,
-                    ),
-                ]
-            )
-            db.commit()
-            items = db.query(Ingredient).all()
 
         rows = []
         for ingredient in items:
@@ -68,24 +37,38 @@ class InventoryService:
         }
 
     @staticmethod
-    def add_purchase_entry(db: Session, entry=None):
-        payload = entry or {"ingredient_code": "TOMATO", "quantity": 5, "unit_cost": 2.5, "supplier": "Local Produce Co."}
-        ingredient = db.query(Ingredient).filter(Ingredient.code == payload.get("ingredient_code", payload.get("sku"))).first()
+    def add_purchase_entry(db: Session, entry: dict, created_by: str):
+        if not isinstance(entry, dict):
+            raise ValueError("A purchase entry is required.")
+        ingredient_code = str(entry.get("ingredient_code", entry.get("sku", ""))).strip().upper()
+        if not ingredient_code:
+            raise ValueError("Ingredient code is required.")
+        if entry.get("quantity") is None or entry.get("unit_cost") is None:
+            raise ValueError("Purchase quantity and unit cost are required.")
+        quantity = float(entry["quantity"])
+        unit_cost = float(entry["unit_cost"])
+        supplier = str(entry.get("supplier", "")).strip()
+        if quantity <= 0 or unit_cost < 0:
+            raise ValueError("Purchase quantity must be positive and unit cost cannot be negative.")
+        if not supplier:
+            raise ValueError("Supplier is required.")
+
+        ingredient = db.query(Ingredient).filter(Ingredient.code == ingredient_code).with_for_update().first()
         if ingredient is None:
+            ingredient_name = str(entry.get("ingredient_name", "")).strip()
+            unit = str(entry.get("unit", "")).strip()
+            if not ingredient_name or not unit:
+                raise ValueError("New ingredients require an explicit name and unit.")
             ingredient = Ingredient(
-                code=payload.get("ingredient_code", payload.get("sku", "NEW_ITEM")).upper(),
-                name=payload.get("ingredient_name", "New Ingredient"),
-                unit=payload.get("unit", "kg"),
-                category=payload.get("category", "misc"),
+                code=ingredient_code,
+                name=ingredient_name,
+                unit=unit,
+                category=str(entry.get("category", "misc")).strip() or "misc",
                 current_stock=0.0,
-                reorder_threshold=payload.get("reorder_threshold", 0.0),
+                reorder_threshold=float(entry.get("reorder_threshold", 0.0)),
             )
             db.add(ingredient)
             db.flush()
-
-        quantity = float(payload.get("quantity", 0))
-        unit_cost = float(payload.get("unit_cost", 0.0))
-        supplier = payload.get("supplier", "Unknown")
 
         stock_batch = StockBatch(
             ingredient_id=ingredient.id,
@@ -93,28 +76,29 @@ class InventoryService:
             unit_cost=unit_cost,
             supplier=supplier,
             received_on=datetime.now(timezone.utc),
-            created_by="system",
+            created_by=created_by,
         )
+        db.add(stock_batch)
+        db.flush()
         movement = InventoryMovement(
             ingredient_id=ingredient.id,
             movement_type="purchase",
             quantity_delta=quantity,
             unit_cost=unit_cost,
             reference_type="purchase",
-            reference_id=str(stock_batch.id if stock_batch.id else 0),
+            reference_id=str(stock_batch.id),
             notes=f"Bulk purchase from {supplier}",
         )
         ingredient.current_stock += quantity
-        db.add(stock_batch)
         db.add(movement)
-        db.commit()
         AuditService.write_log(
             db,
             action="inventory_purchase",
             entity_type="ingredient",
             entity_id=ingredient.id,
-            details={"quantity": quantity, "unit_cost": unit_cost, "supplier": supplier},
+            details={"quantity": quantity, "unit_cost": unit_cost, "supplier": supplier, "stock_batch_id": stock_batch.id},
         )
+        db.commit()
         return {
             "message": "Purchase recorded",
             "ingredient": ingredient.name,

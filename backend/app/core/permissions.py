@@ -1,4 +1,7 @@
 from enum import Enum
+import json
+
+from app.core.config import ROLE_PERMISSIONS_JSON
 
 
 class Role(str, Enum):
@@ -34,7 +37,28 @@ ROLE_PERMISSIONS = {
     Role.SCHEDULER: {"reports", "ai_jobs", "dashboard"},
 }
 
+if ROLE_PERMISSIONS_JSON:
+    try:
+        overrides = json.loads(ROLE_PERMISSIONS_JSON)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("ROLE_PERMISSIONS_JSON must contain valid JSON.") from exc
+    if not isinstance(overrides, dict):
+        raise RuntimeError("ROLE_PERMISSIONS_JSON must be a JSON object keyed by role.")
+    valid_roles = {role.value for role in Role}
+    for role_name, permissions in overrides.items():
+        if role_name not in valid_roles or role_name == Role.ADMIN.value:
+            raise RuntimeError(f"ROLE_PERMISSIONS_JSON contains an invalid or reserved role: {role_name}.")
+        if not isinstance(permissions, list) or not all(isinstance(item, str) and item for item in permissions):
+            raise RuntimeError(f"Permissions for role '{role_name}' must be an array of non-empty strings.")
+        if "*" in permissions:
+            raise RuntimeError("Only the admin role may have wildcard permissions.")
+        ROLE_PERMISSIONS[Role(role_name)] = set(permissions)
+
 
 def require_permission(role: str, permission: str) -> bool:
-    allowed = ROLE_PERMISSIONS.get(Role(role), set())
+    try:
+        role_key = Role(role)
+    except (ValueError, TypeError):
+        return False
+    allowed = ROLE_PERMISSIONS.get(role_key, set())
     return permission in allowed or "*" in allowed

@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.security import require_permission
+from app.core.business_time import business_service_date
 from app.db.session import get_db
 from app.services.reporting_service import DailySummaryService, WeeklyReportService
 from app.models.daily_summary import DailySummary
@@ -44,7 +45,8 @@ def eod_reports(db: Session = Depends(get_db), report_date: str | None = Query(d
 @router.get("/weekly")
 def weekly_report(start_date: str | None = Query(default=None), db: Session = Depends(get_db), _: object = Depends(require_permission("reports"))):
     if start_date is None:
-        target = date.today() - __import__("datetime").timedelta(days=date.today().weekday())
+        today = business_service_date()
+        target = today - timedelta(days=today.weekday())
     else:
         try:
             target = date.fromisoformat(start_date)
@@ -83,7 +85,7 @@ def purchase_recommendations(db: Session = Depends(get_db), _: object = Depends(
 @router.get("/summary")
 def report_summary(db: Session = Depends(get_db), report_date: str | None = Query(default=None), _: object = Depends(require_permission("reports"))):
     if report_date is None:
-        report_date = date.today().isoformat()
+        report_date = business_service_date().isoformat()
     try:
         target = date.fromisoformat(report_date)
     except ValueError as exc:

@@ -40,7 +40,21 @@ function clearAuthToken() {
   localStorage.removeItem('ck_user');
 }
 
-function logoutCurrentUser() {
+async function logoutCurrentUser() {
+  const token = getAuthToken();
+  if (token) {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      });
+      if (!response.ok && response.status !== 401) {
+        console.error('[API] Server logout failed with status', response.status);
+      }
+    } catch (error) {
+      console.error('[API] Server logout request failed', error);
+    }
+  }
   clearAuthToken();
   localStorage.removeItem('redirect_after_login');
   window.location.href = '/pages/login.html';

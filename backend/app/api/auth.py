@@ -1,14 +1,15 @@
 import os
-from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.permissions import Role
-from app.core.security import create_access_token, hash_password, verify_password
-from app.core.config import APP_ENV
+from app.core.security import create_access_token, get_current_user, hash_password, verify_password
+from app.core.config import ALLOW_STAFF_REGISTRATION, APP_ENV
+from app.core.config import AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, OTP_RATE_LIMIT
+from app.core.rate_limit import SlidingWindowLimiter
 from app.db.session import get_db
 from app.models.role import Role as RoleModel
 from app.models.user import User
@@ -16,6 +17,12 @@ from app.services.sms_service import SMSService
 from app.services.audit_service import AuditService
 
 router = APIRouter()
+login_ip_limiter = SlidingWindowLimiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS)
+login_identifier_limiter = SlidingWindowLimiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS)
+otp_ip_limiter = SlidingWindowLimiter(OTP_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS)
+otp_phone_limiter = SlidingWindowLimiter(OTP_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS)
+otp_verify_ip_limiter = SlidingWindowLimiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS)
+otp_verify_phone_limiter = SlidingWindowLimiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS)
 
 
 class LoginRequest(BaseModel):
@@ -57,6 +64,21 @@ def normalize_mobile_number(value: str | None) -> str | None:
     return digits
 
 
+def _enforce_rate_limit(request: Request, identity: str, *limiters: SlidingWindowLimiter) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    retry_after = [
+        remaining
+        for limiter, key in ((limiters[0], client_ip), (limiters[1], identity))
+        if (remaining := limiter.check(key)) is not None
+    ]
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many authentication attempts. Please wait before trying again.",
+            headers={"Retry-After": str(max(retry_after))},
+        )
+
+
 def ensure_default_admin(db: Session) -> None:
     """Create a safe local admin bootstrap for development and test runs.
 
@@ -92,7 +114,8 @@ def ensure_default_admin(db: Session) -> None:
 
 
 @router.post("/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    _enforce_rate_limit(request, payload.username.strip().lower(), login_ip_limiter, login_identifier_limiter)
     ensure_default_admin(db)
     identifier = payload.username.strip()
     user = None
@@ -108,7 +131,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     db.commit()
 
     return {
-        "access_token": create_access_token(user.username),
+        "access_token": create_access_token(user.username, token_version=user.token_version),
         "token_type": "bearer",
         "user": {
             "username": user.username,
@@ -119,11 +142,19 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     }
 
 
+@router.post("/logout")
+def logout(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    current_user.token_version += 1
+    db.commit()
+    return {"status": "logged_out"}
+
+
 @router.post("/send-otp")
-def send_otp(payload: OTPRequest, db: Session = Depends(get_db)):
+def send_otp(payload: OTPRequest, request: Request, db: Session = Depends(get_db)):
     normalized_mobile = normalize_mobile_number(payload.mobile_number)
     if not normalized_mobile:
         raise HTTPException(status_code=422, detail="A valid mobile number is required")
+    _enforce_rate_limit(request, normalized_mobile, otp_ip_limiter, otp_phone_limiter)
 
     result = SMSService.send_otp(db, normalized_mobile)
     if result.get("status") == "config_required":
@@ -135,10 +166,11 @@ def send_otp(payload: OTPRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/verify-otp")
-def verify_otp(payload: OTPVerifyRequest, db: Session = Depends(get_db)):
+def verify_otp(payload: OTPVerifyRequest, request: Request, db: Session = Depends(get_db)):
     normalized_mobile = normalize_mobile_number(payload.mobile_number)
     if not normalized_mobile:
         raise HTTPException(status_code=422, detail="A valid mobile number is required")
+    _enforce_rate_limit(request, normalized_mobile, otp_verify_ip_limiter, otp_verify_phone_limiter)
 
     valid = SMSService.verify_otp(db, normalized_mobile, payload.otp)
     if not valid:
@@ -149,6 +181,9 @@ def verify_otp(payload: OTPVerifyRequest, db: Session = Depends(get_db)):
 
 @router.post("/register")
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    if not ALLOW_STAFF_REGISTRATION:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff registration is disabled.")
+
     normalized_mobile = normalize_mobile_number(payload.mobile_number)
     if not normalized_mobile:
         raise HTTPException(status_code=422, detail="A valid mobile number is required")

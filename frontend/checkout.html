@@ -63,16 +63,19 @@
               <fieldset class="payment-choice">
                 <legend>Payment</legend>
                 <label class="payment-option">
-                  <input type="radio" name="paymentMethod" value="pay_at_collection" checked />
                   <span>
-                    <strong>Pay at collection</strong>
-                    <small>Pay the kitchen when you collect your order. Online payment is not enabled.</small>
+                    <strong id="paymentModeLabel">Payment configuration</strong>
+                    <small id="paymentModeHelp">Payment and pricing are not configured. This site will not charge you.</small>
                   </span>
                 </label>
               </fieldset>
 
-              <button id="placeOrderButton" class="btn btn-primary checkout-submit" type="submit">Place order · pay at collection</button>
-              <p class="checkout-terms">The kitchen will confirm pricing and availability before payment.</p>
+              <div class="visually-hidden" aria-hidden="true">
+                <label for="checkoutWebsite">Leave this field empty</label>
+                <input id="checkoutWebsite" name="website_url" type="text" tabindex="-1" autocomplete="off" />
+              </div>
+              <button id="placeOrderButton" class="btn btn-primary checkout-submit" type="submit">Check order availability</button>
+              <p class="checkout-terms">An order request is not confirmed or charged until the business confirms its process.</p>
             </form>
           </section>
 

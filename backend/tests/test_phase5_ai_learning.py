@@ -3,15 +3,15 @@ from datetime import date, datetime, timedelta
 from app.db.base import Base
 from app.db.database import SessionLocal, engine
 from app.models.dish import Dish
-from app.models.ai_learning import LearningObservation, ModelUpdateLog
+from app.models.ai_learning import IngredientLearningSignal, LearningObservation, ModelUpdateLog
 from app.models.ingredient import Ingredient
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.order import Order
-from app.models.production import ProductionBatch
+from app.models.production import ProductionBatch, StockConsumption
 from app.models.recipe import RecipeSOP
 from app.models.role import Role
 from app.models.user import User
-from app.models.yield_log import YieldEntry
+from app.models.yield_log import WasteDecomposition, YieldEntry
 from app.services.ai_learning_service import AIService
 from app.services.chef_log_service import ChefLogService
 from app.services.order_service import OrderService
@@ -23,7 +23,10 @@ def setup_db():
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
+        db.query(WasteDecomposition).delete()
+        db.query(IngredientLearningSignal).delete()
         db.query(YieldEntry).delete()
+        db.query(StockConsumption).delete()
         db.query(ProductionBatch).delete()
         db.query(Order).delete()
         db.query(DailyMenuItem).delete()
@@ -165,9 +168,9 @@ def test_training_compares_candidates_and_persists_a_champion(tmp_path, monkeypa
             predicted = 1 + (index % 7) * 0.1
             actual = predicted * (0.6 + created_at.weekday() * 0.06)
             db.add(LearningObservation(
-                model_name="demand_forecast",
+                model_name="ingredient_consumption",
                 model_family="forecast",
-                observation_type="production_yield_feedback",
+                observation_type="actual_ingredient_consumption",
                 ingredient_id=tomato.id,
                 dish_id=dish.id,
                 predicted_value=predicted,

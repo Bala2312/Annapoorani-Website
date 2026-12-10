@@ -2,6 +2,7 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
+from app.core.business_time import business_service_date
 from app.models.dish import Dish
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.order import Order
@@ -13,7 +14,7 @@ class MenuService:
 
     @staticmethod
     def get_menu_for_service(db: Session, meal_service: str = "lunch", service_date: date | None = None):
-        target_date = service_date or date.today()
+        target_date = service_date or business_service_date()
         menu = db.query(DailyMenu).filter(DailyMenu.service_date == target_date, DailyMenu.meal_service == meal_service).first()
         if menu is None:
             return []
@@ -43,7 +44,7 @@ class MenuService:
             raise ValueError("Select at least one dish before opening the service.")
         if len(set(dish_ids)) != len(dish_ids):
             raise ValueError("A dish can only be selected once.")
-        target_date = service_date or date.today()
+        target_date = service_date or business_service_date()
         menu = db.query(DailyMenu).filter(DailyMenu.service_date == target_date, DailyMenu.meal_service == meal_service).first()
         existing_items = []
         if menu is not None:

@@ -1,13 +1,18 @@
 from datetime import date
 
+import pytest
+
 from app.db.base import Base
 from app.db.database import SessionLocal, engine
 from app.models.dish import Dish, DishComponent
+from app.models.ai_learning import IngredientLearningSignal, LearningObservation, ModelUpdateLog
 from app.models.ingredient import Ingredient
+from app.models.inventory import InventoryMovement
 from app.models.menu import DailyMenu, DailyMenuItem
-from app.models.order import Order
-from app.models.production import ProductionBatch
+from app.models.order import Order, OrderItem
+from app.models.production import ProductionBatch, StockConsumption
 from app.models.recipe import RecipeSOP
+from app.models.reconciliation import ServiceReconciliation
 from app.models.role import Role
 from app.models.user import User
 from app.models.yield_log import WasteDecomposition, YieldEntry
@@ -22,13 +27,20 @@ def setup_db():
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
+        db.query(IngredientLearningSignal).delete()
+        db.query(ModelUpdateLog).delete()
+        db.query(LearningObservation).delete()
         db.query(WasteDecomposition).delete()
         db.query(YieldEntry).delete()
+        db.query(StockConsumption).delete()
         db.query(ProductionBatch).delete()
+        db.query(InventoryMovement).delete()
         db.query(DishComponent).delete()
         db.query(RecipeSOP).delete()
         db.query(DailyMenuItem).delete()
         db.query(DailyMenu).delete()
+        db.query(ServiceReconciliation).delete()
+        db.query(OrderItem).delete()
         db.query(Order).delete()
         db.query(Dish).delete()
         db.query(Ingredient).delete()
@@ -81,7 +93,21 @@ def test_phase3_yield_and_reconciliation_flow():
             db,
             batch.id,
             actual_yield=2.0,
-            remarks_text="Tomato 0.2kg and onion 0.1kg wasted",
+            remarks_text="Measured use with recorded return, waste, and shortage.",
+            structured_usage=[
+                {
+                    "ingredient_id": tomato.id,
+                    "quantity_used": 0.7,
+                    "quantity_returned": 0.2,
+                    "quantity_wasted": 0.1,
+                },
+                {
+                    "ingredient_id": onion.id,
+                    "quantity_used": 0.2,
+                    "quantity_returned": 0.1,
+                    "quantity_wasted": 0.1,
+                },
+            ],
         )
         assert entry.variance == -0.0 or abs(entry.variance) <= 0.01
         assert db.query(YieldEntry).filter(YieldEntry.production_batch_id == batch.id).count() == 1
@@ -90,7 +116,16 @@ def test_phase3_yield_and_reconciliation_flow():
         reconciliation = ReconciliationService.reconcile_service(db, menu.id)
         assert reconciliation["daily_menu_id"] == menu.id
         assert reconciliation["status"] == "reconciled"
-        assert reconciliation["total_raw_material_used"] > 0
+        assert reconciliation["total_raw_material_used"] == pytest.approx(1.1)
+        by_ingredient = {
+            item["ingredient_id"]: item
+            for item in reconciliation["details"]["ingredients"]
+        }
+        assert by_ingredient[tomato.id]["returned"] == pytest.approx(0.2)
+        assert by_ingredient[onion.id]["shortage"] == pytest.approx(0.1)
+        assert by_ingredient[onion.id]["stock_consumed"] == pytest.approx(0.3)
+        assert db.query(Ingredient).filter(Ingredient.id == tomato.id).one().current_stock == pytest.approx(9.2)
+        assert db.query(Ingredient).filter(Ingredient.id == onion.id).one().current_stock == pytest.approx(7.6)
 
         dashboard = DashboardService.get_summary(db, menu.id)
         assert dashboard["service"] == "lunch"

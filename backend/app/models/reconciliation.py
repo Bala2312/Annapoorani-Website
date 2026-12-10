@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -16,4 +16,5 @@ class ServiceReconciliation(Base):
     total_cost: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     market_cost: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
+    details: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     reconciled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

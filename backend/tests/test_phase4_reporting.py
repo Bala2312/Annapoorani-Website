@@ -14,7 +14,7 @@ from app.models.inventory import InventoryMovement, MarketPrice, StockBatch
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.notification import Notification
 from app.models.order import Order, OrderItem
-from app.models.production import ProductionBatch
+from app.models.production import ProductionBatch, StockConsumption
 from app.models.recipe import RecipeSOP
 from app.models.reconciliation import ServiceReconciliation
 from app.models.role import Role
@@ -37,6 +37,7 @@ def db_session():
         db.query(WasteDecomposition).delete()
         db.query(YieldEntry).delete()
         db.query(ServiceReconciliation).delete()
+        db.query(StockConsumption).delete()
         db.query(ProductionBatch).delete()
         db.query(DailySummary).delete()
         db.query(OrderItem).delete()
@@ -254,6 +255,7 @@ def test_notification_creation_for_shortage(db_session):
     db_session.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=1))
     db_session.commit()
     OrderService.create_order(db_session, daily_menu_id=menu.id, user_id=user.id, dish_id=dish.id, quantity=1)
+    OrderService.lock_service_orders(db_session, menu.id)
     ProductionService.allocate_inventory_for_service(db_session, menu.id)
     assert db_session.query(Notification).filter(Notification.category == "shortage").count() >= 1
 
@@ -280,6 +282,7 @@ def test_no_negative_inventory_after_reporting_flow(db_session):
     db_session.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=1))
     db_session.commit()
     OrderService.create_order(db_session, daily_menu_id=menu.id, user_id=user.id, dish_id=dish.id, quantity=2)
+    OrderService.lock_service_orders(db_session, menu.id)
     ProductionService.allocate_inventory_for_service(db_session, menu.id)
     assert db_session.query(Ingredient).filter(Ingredient.current_stock < 0).count() == 0
 

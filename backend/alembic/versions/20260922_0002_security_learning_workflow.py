@@ -34,10 +34,14 @@ def upgrade() -> None:
     op.add_column("production_batches", sa.Column("sop_snapshot", sa.Text(), nullable=False, server_default="{}"))
     op.add_column("stock_consumptions", sa.Column("quantity_returned", sa.Float(), nullable=False, server_default="0"))
     op.add_column("stock_consumptions", sa.Column("quantity_wasted", sa.Float(), nullable=False, server_default="0"))
-    op.create_unique_constraint("uq_service_reconciliation_daily_menu", "service_reconciliations", ["daily_menu_id"])
-    op.create_unique_constraint("uq_yield_entry_per_batch", "yield_entries", ["production_batch_id"])
-    op.create_unique_constraint("uq_waste_per_yield_ingredient", "waste_decompositions", ["yield_entry_id", "ingredient_id"])
-    op.create_unique_constraint("uq_stock_consumption_batch_ingredient", "stock_consumptions", ["production_batch_id", "ingredient_id"])
+    with op.batch_alter_table("service_reconciliations") as batch_op:
+        batch_op.create_unique_constraint("uq_service_reconciliation_daily_menu", ["daily_menu_id"])
+    with op.batch_alter_table("yield_entries") as batch_op:
+        batch_op.create_unique_constraint("uq_yield_entry_per_batch", ["production_batch_id"])
+    with op.batch_alter_table("waste_decompositions") as batch_op:
+        batch_op.create_unique_constraint("uq_waste_per_yield_ingredient", ["yield_entry_id", "ingredient_id"])
+    with op.batch_alter_table("stock_consumptions") as batch_op:
+        batch_op.create_unique_constraint("uq_stock_consumption_batch_ingredient", ["production_batch_id", "ingredient_id"])
 
 
 def downgrade() -> None:

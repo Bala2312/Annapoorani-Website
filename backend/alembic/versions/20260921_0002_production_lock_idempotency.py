@@ -14,12 +14,13 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.create_unique_constraint(
-        "uq_production_batch_service_dish",
-        "production_batches",
-        ["daily_menu_id", "dish_id"],
-    )
+    with op.batch_alter_table("production_batches") as batch_op:
+        batch_op.create_unique_constraint(
+            "uq_production_batch_service_dish",
+            ["daily_menu_id", "dish_id"],
+        )
 
 
 def downgrade() -> None:
-    op.drop_constraint("uq_production_batch_service_dish", "production_batches", type_="unique")
+    with op.batch_alter_table("production_batches") as batch_op:
+        batch_op.drop_constraint("uq_production_batch_service_dish", type_="unique")

@@ -3,18 +3,17 @@
 ## Status overview
 
 Implemented:
-- Operational backend: menu, SOP, orders, production batches, inventory allocation, yield logging, waste decomposition, service reconciliation, EOD summaries, notifications, audits, reports, AI learning records
-- Bootstrap 5 frontend pages wired to the actual FastAPI backend
-- SQLite test configuration for backend validation
+- Menu, SOP, guest orders, production batches, stock allocation, measured usage/returns/waste/shortage, reconciliation, reports, audit logging, and AI observations
+- Startup guards that permit destructive reset only for explicitly opted-in test SQLite, with no automatic demo-data seeding
+- Separate liveness and database-readiness endpoints
+- Server-configured operational settings, role permissions, and public-order/login/OTP rate limits
+- SQLite test suite and a guarded SQLite backup/restore test utility
 
-Partially implemented:
-- RBAC enforcement and protected routes
-- Market-price ingestion from external feed providers
-- Full persistent settings/configuration APIs
-- Historical SOP versioning UI beyond dish creation
-
-Planned:
-- Chatbot layer, optional LLM functionality, advanced forecasting models beyond the current simple baseline
+Not production-ready:
+- Public ordering stays disabled in staging/production. Dish prices, taxes, delivery fees, order confirmation and payment workflows are not implemented/configured.
+- The public-order and authentication limits are in-memory and per-process; production still needs a distributed edge limit.
+- Database backups can be run with the provided command, but scheduling, alerting, and production restore rehearsal depend on the chosen host and a disposable PostgreSQL environment.
+- External market-price, SMS, monitoring, payment, and customer-contact integrations are not connected.
 
 ## Stack
 
@@ -33,21 +32,23 @@ Planned:
 
 ## Environment variables
 
-Use `.env.example` as the template. Typical values include:
-- `APP_ENV=development` or `test`
-- `DATABASE_URL=postgresql://...` for production
+Use `.env.example` as a safe local-development template. It contains no production credentials. Deployable environments require PostgreSQL, a unique secret of at least 32 characters, explicit CORS origins, and owner-approved business configuration. `APP_ENV` and `DEPLOYMENT_ENV` must match in staging and production. Test mode requires an explicit SQLite URL ending in `*_test.db` or `*_test.sqlite3`, plus `ALLOW_TEST_DATABASE_RESET=true`.
 
 ## Run locally
 
 1. Create a Python virtual environment.
 2. Install dependencies:
    `pip install -r requirements.txt`
-3. Copy `.env.example` to `.env` and update values for your local database.
-4. Apply the project-root Alembic migrations:
-   `py -m alembic -c backend\alembic.ini upgrade head`
-5. Start the backend from the project root:
+3. Copy `.env.example` to `.env`. The development example uses a local SQLite database; development startup creates missing tables without dropping existing data or adding sample data.
+4. Start the backend from the project root:
    `py -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000`
-6. Open `http://127.0.0.1:8000/`. FastAPI serves the public site and the admin pages.
+5. Open `http://127.0.0.1:8000/`. FastAPI serves the public site and the admin pages.
+
+For PostgreSQL development or deployment, set `DATABASE_URL` to the selected PostgreSQL database and apply Alembic migrations before starting the application:
+
+`py -m alembic -c backend\alembic.ini upgrade head`
+
+Migrations were checked by generating PostgreSQL SQL offline; no external or production database was accessed.
 
 ### Local ordering and admin access
 
@@ -56,15 +57,23 @@ Use `.env.example` as the template. Typical values include:
 - Sign in at `/pages/login.html`, then define an inventory-backed SOP for each dish in the SOP page.
 - In Orders, select dishes with SOPs and choose **Open service**. Customers can add items and place guest orders from the public Menu and Checkout pages without creating a staff account.
 - Choose **Lock Service** to stop new orders. The admin Orders page then shows the SOP-based ingredient pull list, current available stock, recommended use, shortages, and whether predictions use historical/trained ML corrections or the deterministic SOP baseline.
-- Prices and online payments are not configured; checkout is pay-at-collection and the kitchen confirms the amount.
+- Local development checkout creates an unconfirmed, uncharged order request. It does not collect payment or imply a final price. Production/staging order submission is disabled.
 
-### Local PostgreSQL development
+### Health checks
 
-The application uses PostgreSQL for local development and SQLite only for the dedicated test environment. The canonical database string is:
+- `GET /health/live` reports whether the API process is responsive.
+- `GET /health/ready` and `GET /api/health/ready` check database connectivity and return HTTP 503 when it is unavailable.
 
-`postgresql+psycopg://postgres:postgres@127.0.0.1:5432/cloud_kitchen`
+### Database backup
 
-This is loaded from `.env` and used by both the application and Alembic.
+Run the backup command from the project root so relative SQLite `DATABASE_URL` paths resolve the same way as the application. Keep the output directory private and outside source control:
+
+```powershell
+$env:PYTHONPATH = "$PWD\backend"
+py -m app.ops.database_backup --output-dir "$env:LOCALAPPDATA\AnnapooraniBackups"
+```
+
+PostgreSQL backups use `pg_dump` and require that executable on `PATH`. The restore command in the utility is deliberately limited to test-mode SQLite targets inside the operating system temporary directory. A production PostgreSQL restore must be rehearsed against a disposable PostgreSQL database before a host-specific restore runbook is approved.
 
 ## API overview
 

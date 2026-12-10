@@ -1,8 +1,14 @@
+import logging
+import os
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from time import perf_counter
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import text
 
 from app.api.ai import router as ai_router
@@ -18,17 +24,38 @@ from app.api.reconciliation import router as reconciliation_router
 from app.api.reports import router as reports_router
 from app.api.notifications import router as notifications_router
 from app.api.stock_master import router as stock_master_router
-from app.core.config import APP_ENV, CORS_ALLOW_ORIGINS
+from app.api.settings import router as settings_router
+from app.core.config import APP_ENV, CORS_ALLOW_ORIGINS, DATABASE_URL
 from app.db.base import Base
 from app.db.database import engine
-from app.db.session import SessionLocal
-from app.models.dish import Dish
-from app.models.ingredient import Ingredient
+
+logger = logging.getLogger("app.request")
+logging.basicConfig(
+    level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+
+def initialize_database() -> None:
+    if APP_ENV == "test":
+        if not DATABASE_URL.startswith("sqlite"):
+            raise RuntimeError("Test startup may only reset an isolated SQLite database.")
+        Base.metadata.drop_all(bind=engine)
+        Base.metadata.create_all(bind=engine)
+    elif APP_ENV == "development" and DATABASE_URL.startswith("sqlite"):
+        Base.metadata.create_all(bind=engine)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    initialize_database()
+    yield
+
 
 app = FastAPI(
     title="Cloud Kitchen Inventory & AI Management System",
     version="0.1.0",
     description="Python-first backend for daily kitchen operations, inventory, and AI forecasting.",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -40,60 +67,23 @@ app.add_middleware(
 )
 
 
-def initialize_database() -> None:
-    if APP_ENV == "test":
-        Base.metadata.drop_all(bind=engine)
-        Base.metadata.create_all(bind=engine)
-
-
-def seed_reference_data() -> None:
-    db = SessionLocal()
+@app.middleware("http")
+async def log_request_failures(request: Request, call_next):
+    started_at = perf_counter()
     try:
-        if db.query(Ingredient).count() == 0:
-            db.add_all(
-                [
-                    Ingredient(
-                        code="TOMATO",
-                        name="Tomato",
-                        unit="kg",
-                        category="vegetable",
-                        current_stock=25.0,
-                        reorder_threshold=8.0,
-                    ),
-                    Ingredient(
-                        code="ONION",
-                        name="Onion",
-                        unit="kg",
-                        category="vegetable",
-                        current_stock=20.0,
-                        reorder_threshold=6.0,
-                    ),
-                    Ingredient(
-                        code="CHICKEN",
-                        name="Chicken",
-                        unit="kg",
-                        category="protein",
-                        current_stock=18.0,
-                        reorder_threshold=5.0,
-                    ),
-                ]
-            )
-
-        if db.query(Dish).count() == 0:
-            biryani = Dish(code="CHICKEN_BIRYANI", name="Chicken Biryani", description="Signature biryani")
-            gravy = Dish(code="CURRY_GRAVY", name="Paneer Curry", description="Chef special curry")
-            db.add_all([biryani, gravy])
-            db.flush()
-
-        db.commit()
-    finally:
-        db.close()
-
-
-@app.on_event("startup")
-def startup_event():
-    initialize_database()
-    seed_reference_data()
+        response = await call_next(request)
+    except Exception:
+        logger.exception("Unhandled request error method=%s path=%s", request.method, request.url.path)
+        raise
+    if response.status_code >= 500:
+        logger.error(
+            "Request returned server error method=%s path=%s status=%s duration_ms=%.1f",
+            request.method,
+            request.url.path,
+            response.status_code,
+            (perf_counter() - started_at) * 1000,
+        )
+    return response
 
 app.include_router(ai_router, prefix="/api/ai", tags=["ai"])
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
@@ -108,6 +98,7 @@ app.include_router(reconciliation_router, prefix="/api/reconciliation", tags=["r
 app.include_router(reports_router, prefix="/api/reports", tags=["reports"])
 app.include_router(notifications_router, prefix="/api/notifications", tags=["notifications"])
 app.include_router(stock_master_router, prefix="/api/stock-master", tags=["stock_master"])
+app.include_router(settings_router, prefix="/api/settings", tags=["settings"])
 
 
 def _database_status() -> str:
@@ -115,28 +106,39 @@ def _database_status() -> str:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
         return "connected"
-    except Exception:
+    except SQLAlchemyError as exc:
+        logger.warning("Database readiness probe failed error_type=%s", type(exc).__name__)
         return "unavailable"
 
 
+def _readiness_payload(response: Response) -> dict:
+    database = _database_status()
+    if database != "connected":
+        response.status_code = 503
+    return {
+        "status": "ok" if database == "connected" else "unavailable",
+        "service": "cloud-kitchen-api",
+        "version": "0.1.0",
+        "database": database,
+    }
+
+
+@app.get("/health/live")
+@app.get("/api/health/live")
+def liveness_check():
+    return {
+        "status": "ok",
+        "service": "cloud-kitchen-api",
+        "version": "0.1.0",
+    }
+
+
+@app.get("/health/ready")
+@app.get("/api/health/ready")
 @app.get("/health")
-def root_health():
-    return {
-        "status": "ok",
-        "service": "cloud-kitchen-api",
-        "version": "0.1.0",
-        "database": _database_status(),
-    }
-
-
 @app.get("/api/health")
-def health_check():
-    return {
-        "status": "ok",
-        "service": "cloud-kitchen-api",
-        "version": "0.1.0",
-        "database": _database_status(),
-    }
+def readiness_check(response: Response):
+    return _readiness_payload(response)
 
 
 @app.get("/api")

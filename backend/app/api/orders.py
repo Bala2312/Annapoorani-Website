@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -6,10 +6,13 @@ from typing import List, Optional
 from app.core.security import get_current_user, require_permission
 from app.db.session import get_db
 from app.api.auth import normalize_mobile_number
+from app.core.config import PUBLIC_ORDERING_ENABLED, PUBLIC_ORDER_RATE_LIMIT, PUBLIC_ORDER_RATE_WINDOW_SECONDS
+from app.core.rate_limit import SlidingWindowLimiter
 from app.services.order_service import OrderService
 from app.services.production_service import ProductionService
 
 router = APIRouter()
+public_order_limiter = SlidingWindowLimiter(PUBLIC_ORDER_RATE_LIMIT, PUBLIC_ORDER_RATE_WINDOW_SECONDS)
 
 
 class OrderItemInput(BaseModel):
@@ -35,6 +38,7 @@ class PublicOrderCreateRequest(BaseModel):
     customer_name: str = Field(..., min_length=2, max_length=150)
     customer_phone: str = Field(..., min_length=8, max_length=30)
     notes: str = Field(default="", max_length=255)
+    website_url: str = Field(default="", max_length=255)
     items: List[OrderItemInput] = Field(min_length=1)
 
 
@@ -93,7 +97,23 @@ def create_order(payload: OrderCreateRequest, db: Session = Depends(get_db), cur
 
 
 @router.post("/public")
-def create_public_order(payload: PublicOrderCreateRequest, db: Session = Depends(get_db)):
+def create_public_order(payload: PublicOrderCreateRequest, request: Request, db: Session = Depends(get_db)):
+    if not PUBLIC_ORDERING_ENABLED:
+        raise HTTPException(
+            status_code=503,
+            detail="Public ordering is disabled until business pricing and confirmation settings are configured.",
+        )
+    client_ip = request.client.host if request.client else "unknown"
+    retry_after = public_order_limiter.check(client_ip)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many order attempts. Please wait before trying again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    if payload.website_url.strip():
+        raise HTTPException(status_code=422, detail="Invalid order submission.")
+
     customer_name = payload.customer_name.strip()
     if len(customer_name) < 2:
         raise HTTPException(status_code=422, detail="A valid customer name is required.")

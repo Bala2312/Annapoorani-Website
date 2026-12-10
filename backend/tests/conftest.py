@@ -3,9 +3,38 @@ import os
 os.environ["APP_ENV"] = "test"
 os.environ["DATABASE_URL"] = "sqlite:///./cloud_kitchen_test.db"
 os.environ["SMS_PROVIDER"] = "mock"
+os.environ["ALLOW_TEST_DATABASE_RESET"] = "true"
 
 import pytest
 from sqlalchemy.orm import Session
+
+@pytest.fixture(autouse=True)
+def clear_rate_limiters():
+    from app.api.auth import (
+        login_identifier_limiter,
+        login_ip_limiter,
+        otp_ip_limiter,
+        otp_phone_limiter,
+        otp_verify_ip_limiter,
+        otp_verify_phone_limiter,
+    )
+    from app.api.orders import public_order_limiter
+
+    limiters = (
+        login_identifier_limiter,
+        login_ip_limiter,
+        otp_ip_limiter,
+        otp_phone_limiter,
+        otp_verify_ip_limiter,
+        otp_verify_phone_limiter,
+        public_order_limiter,
+    )
+    for limiter in limiters:
+        limiter.clear()
+    yield
+    for limiter in limiters:
+        limiter.clear()
+
 
 @pytest.fixture
 def db():
@@ -17,7 +46,7 @@ def db():
     try:
         # Clean up in correct order to respect foreign keys
         from app.models.yield_log import WasteDecomposition, YieldEntry
-        from app.models.production import ProductionBatch
+        from app.models.production import ProductionBatch, StockConsumption
         from app.models.reconciliation import ServiceReconciliation
         from app.models.order import OrderItem, Order
         from app.models.menu import DailyMenuItem, DailyMenu
@@ -28,13 +57,19 @@ def db():
         from app.models.notification import Notification
         from app.models.audit import AuditLog
         from app.models.daily_summary import DailySummary
-        from app.models.ai_learning import LearningObservation, ForecastResult
+        from app.models.ai_learning import (
+            ForecastResult,
+            IngredientLearningSignal,
+            LearningObservation,
+            ModelUpdateLog,
+        )
         from app.models.user import User
         from app.models.role import Role
 
         db.query(WasteDecomposition).delete()
         db.query(YieldEntry).delete()
         db.query(ServiceReconciliation).delete()
+        db.query(StockConsumption).delete()
         db.query(ProductionBatch).delete()
         db.query(OrderItem).delete()
         db.query(Order).delete()
@@ -44,6 +79,8 @@ def db():
         db.query(Notification).delete()
         db.query(AuditLog).delete()
         db.query(DailySummary).delete()
+        db.query(IngredientLearningSignal).delete()
+        db.query(ModelUpdateLog).delete()
         db.query(ForecastResult).delete()
         db.query(LearningObservation).delete()
         db.query(RecipeSOP).delete()

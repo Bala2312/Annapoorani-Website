@@ -9,7 +9,7 @@ from app.models.dish import Dish
 from app.models.ingredient import Ingredient
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.order import Order, OrderItem
-from app.models.production import ProductionBatch
+from app.models.production import ProductionBatch, StockConsumption
 from app.models.reconciliation import ServiceReconciliation
 from app.models.recipe import RecipeSOP
 from app.services.menu_service import MenuService
@@ -38,6 +38,12 @@ def test_inventory_endpoint_returns_stock_items(client):
     login = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
     token = login.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
+    db = SessionLocal()
+    try:
+        db.add(Ingredient(code="TEST_RICE", name="Test Rice", unit="kg", category="test", current_stock=5, reorder_threshold=1))
+        db.commit()
+    finally:
+        db.close()
 
     response = client.get("/api/inventory/stock", headers=headers)
 
@@ -68,8 +74,10 @@ def test_guest_order_open_lock_and_sop_recommendation_flow(client):
 
     db = SessionLocal()
     try:
-        dish = db.query(Dish).filter(Dish.is_active.is_(True)).first()
-        ingredient = db.query(Ingredient).filter(Ingredient.code == "TOMATO").first()
+        dish = Dish(code="TEST_CURRY", name="Test Curry", description="Workflow test")
+        ingredient = Ingredient(code="TEST_TOMATO", name="Test Tomato", unit="kg", category="test", current_stock=10, reorder_threshold=1)
+        db.add_all([dish, ingredient])
+        db.flush()
         db.add(RecipeSOP(
             dish_id=dish.id,
             ingredient_id=ingredient.id,
@@ -126,7 +134,7 @@ def test_guest_order_open_lock_and_sop_recommendation_flow(client):
     assert locked_order_response.status_code == 409
 
 
-def test_save_menu_updates_existing_service_menu_without_duplicate_records():
+def test_save_menu_updates_existing_service_menu_without_duplicate_records(client):
     db = SessionLocal()
     try:
         db.query(OrderItem).delete()
@@ -162,8 +170,10 @@ def test_save_menu_updates_existing_service_menu_without_duplicate_records():
 
 def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, client, monkeypatch):
     import app.ml.training as training
+    from app.api.orders import public_order_limiter
 
     monkeypatch.setattr(training, "load_champion", lambda: None)
+    monkeypatch.setattr(public_order_limiter, "limit", 25)
     login = client.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
     assert login.status_code == 200
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -254,13 +264,34 @@ def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, cli
     assert client.get("/api/chef-log/pending", headers=headers).json()["logs"]
     assert db.query(ServiceReconciliation).filter(ServiceReconciliation.daily_menu_id == menu_id).count() == 0
 
+    extra_dish_index = next(
+        index for index, dish in enumerate(dishes)
+        if dish.id == batches[0]["dish_id"]
+    )
+    extra_ingredient = ingredients[extra_dish_index]
     for index, batch in enumerate(batches):
         planned = float(batch["planned_quantity"])
         extra_plates = 2 if index == 0 else 0
+        consumptions = (
+            db.query(StockConsumption)
+            .filter(StockConsumption.production_batch_id == batch["batch_id"])
+            .all()
+        )
+        structured_usage = [
+            {
+                "ingredient_id": item.ingredient_id,
+                "quantity_used": float(item.quantity_allocated)
+                + (0.2 if item.ingredient_id == extra_ingredient.id and extra_plates else 0.0),
+                "quantity_returned": 0.0,
+                "quantity_wasted": 0.0,
+            }
+            for item in consumptions
+        ]
         response = client.post("/api/chef-log/submit", headers=headers, json={
             "production_batch_id": batch["batch_id"],
             "actual_yield": planned + extra_plates,
             "remarks": "extra today by 2 plates" if extra_plates else "Yield matched plan",
+            "structured_usage": structured_usage,
         })
         assert response.status_code == 200
         if index == 0:
@@ -272,15 +303,9 @@ def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, cli
     assert db.query(ServiceReconciliation).filter(ServiceReconciliation.daily_menu_id == menu_id).count() == 1
     assert all(
         db.query(Ingredient).filter(Ingredient.id == ingredient.id).one().current_stock
-        == stock_after_allocation[ingredient.id]
+        == pytest.approx(stock_after_allocation[ingredient.id] - (0.2 if ingredient.id == extra_ingredient.id else 0.0))
         for ingredient in ingredients
     )
-
-    extra_dish_index = next(
-        index for index, dish in enumerate(dishes)
-        if dish.id == batches[0]["dish_id"]
-    )
-    extra_ingredient = ingredients[extra_dish_index]
 
     next_menu = DailyMenu(
         service_date=date.today() + timedelta(days=1),

@@ -8,9 +8,8 @@ from app.ml.evaluation import evaluate_model
 from app.models.ai_learning import ForecastResult, IngredientLearningSignal, LearningObservation, ModelUpdateLog
 from app.models.ingredient import Ingredient
 from app.models.inventory import MarketPrice
-from app.models.production import ProductionBatch
-from app.models.yield_log import YieldEntry
-from app.services.chef_log_service import ChefLogService
+from app.models.production import ProductionBatch, StockConsumption
+from app.models.yield_log import WasteDecomposition, YieldEntry
 
 
 class AIService:
@@ -26,6 +25,7 @@ class AIService:
         metric_value: float = 0.0,
         status: str = "ok",
         details: dict | None = None,
+        commit: bool = True,
     ) -> dict:
         payload = ModelUpdateLog(
             model_name=model_name,
@@ -38,7 +38,9 @@ class AIService:
             created_at=datetime.now(timezone.utc),
         )
         db.add(payload)
-        db.commit()
+        db.flush()
+        if commit:
+            db.commit()
         db.refresh(payload)
         return {
             "id": payload.id,
@@ -63,6 +65,7 @@ class AIService:
         dish_id: int | None = None,
         observation_type: str = "demand",
         details: dict | None = None,
+        commit: bool = True,
     ) -> dict:
         error = abs(float(actual_value) - float(prediction_value))
         row = LearningObservation(
@@ -78,17 +81,20 @@ class AIService:
             created_at=datetime.now(timezone.utc),
         )
         db.add(row)
-        db.commit()
+        db.flush()
+        if commit:
+            db.commit()
         db.refresh(row)
         AIService.record_model_update(
             db,
             model_name=model_name,
             model_family=model_family,
-            update_type="incremental",
+            update_type="observation",
             metric_name="mae",
             metric_value=error,
-            status="ok",
+            status="recorded",
             details={"observation_type": observation_type, "ingredient_id": ingredient_id, "dish_id": dish_id},
+            commit=commit,
         )
         return {
             "id": row.id,
@@ -126,39 +132,77 @@ class AIService:
         if yield_entry is None:
             raise ValueError("Yield entry not found.")
         batch = db.query(ProductionBatch).filter(ProductionBatch.id == yield_entry.production_batch_id).first()
-        if batch and batch.planned_quantity > 0 and yield_entry.actual_yield > 0:
-            baseline = AIService._ingredient_portion_for_batch(db, batch.id)
+        if batch:
+            AIService.record_learning_observation(
+                db,
+                model_name="yield_prediction",
+                model_family="yield",
+                prediction_value=float(batch.planned_quantity),
+                actual_value=float(yield_entry.actual_yield),
+                dish_id=batch.dish_id,
+                observation_type="actual_yield",
+                details={
+                    "yield_entry_id": yield_entry.id,
+                    "remarks": yield_entry.remarks_text or "",
+                },
+                commit=False,
+            )
 
-            actual_ratio = float(yield_entry.actual_yield) / float(batch.planned_quantity)
-            for ingredient_id, predicted in baseline.items():
-                if predicted <= 0:
-                    continue
-                AIService.record_learning_observation(
-                    db,
-                    model_name="demand_forecast",
-                    model_family="forecast",
-                    prediction_value=predicted,
-                    actual_value=predicted * actual_ratio,
-                    ingredient_id=ingredient_id,
-                    dish_id=batch.dish_id,
-                    observation_type="production_yield_feedback",
-                    details={
-                        "yield_entry_id": yield_entry.id,
-                        "planned_yield": float(batch.planned_quantity),
-                        "actual_yield": float(yield_entry.actual_yield),
-                    },
-                )
+        measured_consumption = (
+            db.query(StockConsumption)
+            .filter(
+                StockConsumption.production_batch_id == yield_entry.production_batch_id,
+                StockConsumption.usage_source == "measured",
+                StockConsumption.quantity_shortage <= 1e-9,
+            )
+            .all()
+        )
+        for consumption in measured_consumption:
+            prediction = float(consumption.quantity_required or 0.0)
+            actual = float(consumption.quantity_used or 0.0) + float(consumption.quantity_wasted or 0.0)
+            if prediction <= 0:
+                continue
+            AIService.record_learning_observation(
+                db,
+                model_name="demand_forecast",
+                model_family="ingredient_consumption",
+                prediction_value=prediction,
+                actual_value=actual,
+                ingredient_id=consumption.ingredient_id,
+                dish_id=batch.dish_id if batch else None,
+                observation_type="actual_ingredient_consumption",
+                details={
+                    "yield_entry_id": yield_entry.id,
+                    "planned_yield": float(batch.planned_quantity) if batch else None,
+                    "actual_yield": float(yield_entry.actual_yield),
+                    "quantity_returned": float(consumption.quantity_returned or 0.0),
+                    "quantity_wasted": float(consumption.quantity_wasted or 0.0),
+                    "chef_log_remarks": yield_entry.remarks_text or "",
+                },
+                commit=False,
+            )
 
-        parsed = ChefLogService._parse_waste_text(db, yield_entry.remarks_text)
-        if not parsed:
-            return []
-
-        baseline = AIService._ingredient_portion_for_batch(db, yield_entry.production_batch_id) if batch else {}
         rows: list[dict] = []
-        for item in parsed:
-            ingredient_id = int(item["ingredient_id"])
-            actual = float(item["wasted_quantity"])
-            predicted = float(baseline.get(ingredient_id, actual))
+        waste_entries = (
+            db.query(WasteDecomposition)
+            .filter(WasteDecomposition.yield_entry_id == yield_entry.id)
+            .all()
+        )
+        for item in waste_entries:
+            ingredient_id = int(item.ingredient_id)
+            actual = float(item.wasted_quantity)
+            history = (
+                db.query(IngredientLearningSignal.actual_waste_quantity)
+                .filter(IngredientLearningSignal.ingredient_id == ingredient_id)
+                .order_by(IngredientLearningSignal.created_at.desc())
+                .limit(20)
+                .all()
+            )
+            predicted = (
+                sum(float(value[0]) for value in history) / len(history)
+                if history
+                else 0.0
+            )
             signal = IngredientLearningSignal(
                 yield_entry_id=yield_entry.id,
                 ingredient_id=ingredient_id,
@@ -178,22 +222,26 @@ class AIService:
                 actual_value=actual,
                 ingredient_id=ingredient_id,
                 dish_id=batch.dish_id if batch else None,
-                observation_type="ingredient_waste",
-                details={"yield_entry_id": yield_entry.id, "source_text": yield_entry.remarks_text},
+                observation_type="actual_ingredient_waste",
+                details={
+                    "yield_entry_id": yield_entry.id,
+                    "source_text": yield_entry.remarks_text,
+                    "measurement_source": "structured_or_unit-validated_chef_log",
+                },
+                commit=False,
             )
             rows.append(
                 {
                     "id": signal.id,
                     "yield_entry_id": yield_entry.id,
                     "ingredient_id": ingredient_id,
-                    "ingredient_name": db.query(Ingredient).filter(Ingredient.id == ingredient_id).first().name if db.query(Ingredient).filter(Ingredient.id == ingredient_id).first() else f"Ingredient {ingredient_id}",
+                    "ingredient_name": db.query(Ingredient.name).filter(Ingredient.id == ingredient_id).scalar() or f"Ingredient {ingredient_id}",
                     "predicted_waste_quantity": float(predicted),
                     "actual_waste_quantity": float(actual),
                     "difference": float(actual - predicted),
                     "source_text": yield_entry.remarks_text,
                 }
             )
-        db.commit()
         return rows
 
     @staticmethod

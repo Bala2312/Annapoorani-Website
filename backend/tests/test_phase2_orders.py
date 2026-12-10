@@ -9,7 +9,7 @@ from app.models.ingredient import Ingredient
 from app.models.inventory import InventoryMovement
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.order import Order, OrderItem
-from app.models.production import ProductionBatch
+from app.models.production import ProductionBatch, StockConsumption
 from app.models.recipe import RecipeSOP
 from app.models.role import Role
 from app.models.user import User
@@ -28,6 +28,7 @@ def db_session():
         db.query(DailyMenuItem).delete()
         db.query(DailyMenu).delete()
         db.query(InventoryMovement).delete()
+        db.query(StockConsumption).delete()
         db.query(ProductionBatch).delete()
         db.query(RecipeSOP).delete()
         db.query(DishComponent).delete()
@@ -178,6 +179,7 @@ def test_shortage_is_recorded_without_negative_stock(db_session):
     db_session.commit()
 
     OrderService.create_order(db_session, daily_menu_id=menu.id, user_id=user.id, dish_id=base_dish.id, quantity=1)
+    OrderService.lock_service_orders(db_session, menu.id)
     result = ProductionService.allocate_inventory_for_service(db_session, menu.id)
 
     tomato = db_session.query(Ingredient).filter(Ingredient.code == "TOMATO").first()

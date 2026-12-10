@@ -35,7 +35,7 @@ class OrderService:
         if quantity <= 0:
             raise ValueError("Order quantity must be greater than zero.")
 
-        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
+        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).with_for_update().first()
         if not daily_menu:
             raise ValueError("Daily menu not found.")
         if daily_menu.status == "locked":
@@ -90,7 +90,7 @@ class OrderService:
         if not items or len(items) == 0:
             raise ValueError("At least one order item is required.")
 
-        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
+        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).with_for_update().first()
         if not daily_menu:
             raise ValueError("Daily menu not found.")
         if daily_menu.status == "locked":
@@ -216,8 +216,8 @@ class OrderService:
         return order
 
     @staticmethod
-    def lock_service_orders(db: Session, daily_menu_id: int):
-        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
+    def lock_service_orders(db: Session, daily_menu_id: int, commit: bool = True):
+        daily_menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).with_for_update().first()
         if not daily_menu:
             raise ValueError("Daily menu not found.")
         if daily_menu.status not in {"published", "locked"}:
@@ -227,11 +227,11 @@ class OrderService:
         for order in orders:
             if order.status == "cancelled":
                 continue
-            order.status = "included_in_batch"
-            order.locked_at = datetime.now(timezone.utc)
+            if order.status == "placed":
+                order.status = "included_in_batch"
+                order.locked_at = datetime.now(timezone.utc)
 
         daily_menu.status = "locked"
-        db.commit()
         AuditService.write_log(
             db,
             action="service_locked",
@@ -239,6 +239,8 @@ class OrderService:
             entity_id=daily_menu_id,
             details={"orders_locked": len(orders), "meal_service": daily_menu.meal_service},
         )
+        if commit:
+            db.commit()
         return {"daily_menu_id": daily_menu_id, "orders_locked": len(orders), "status": daily_menu.status}
 
     @staticmethod

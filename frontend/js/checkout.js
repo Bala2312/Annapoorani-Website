@@ -5,6 +5,16 @@ const CHECKOUT_DISHES = [
   { name: 'Parotta', image: '/assets/images/dishes/PAROTTA.jpg' },
 ];
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[character]);
+}
+
 function getCheckoutCart() {
   try {
     const cart = JSON.parse(localStorage.getItem('annapooraniCart') || '[]');
@@ -29,8 +39,8 @@ function renderCheckoutItems(items) {
     const dishName = item.dishName || 'Dish';
     const image = CHECKOUT_DISHES.find((dish) => dish.name.toLowerCase() === dishName.toLowerCase())?.image || '/logo.jpg';
     return `<article class="checkout-item">
-      <img src="${image}" alt="${dishName}" />
-      <div class="checkout-item-copy"><strong>${dishName}</strong><span>Quantity ${Number(item.quantity)}</span></div>
+      <img src="${image}" alt="${escapeHtml(dishName)}" />
+      <div class="checkout-item-copy"><strong>${escapeHtml(dishName)}</strong><span>Quantity ${Number(item.quantity)}</span></div>
       <span class="checkout-item-quantity">×${Number(item.quantity)}</span>
     </article>`;
   }).join('');
@@ -42,23 +52,41 @@ function showCheckoutNotice(message) {
   notice.classList.remove('d-none');
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   document.querySelector('#year').textContent = new Date().getFullYear();
   const form = document.querySelector('#checkoutForm');
   const nameInput = document.querySelector('#checkoutName');
   const phoneInput = document.querySelector('#checkoutPhone');
   const notesInput = document.querySelector('#checkoutNotes');
+  const honeypotInput = document.querySelector('#checkoutWebsite');
   const submitButton = document.querySelector('#placeOrderButton');
   const cart = getCheckoutCart();
+  let publicOrderingEnabled = false;
 
   renderCheckoutItems(cart);
-  submitButton.disabled = !cart.length;
+  submitButton.disabled = true;
+
+  try {
+    const settings = await window.api.apiRequest('/settings/public');
+    publicOrderingEnabled = settings.public_ordering_enabled === true;
+    submitButton.disabled = !cart.length || !publicOrderingEnabled;
+    if (!publicOrderingEnabled) {
+      showCheckoutNotice('Online order submission is currently disabled until the business configures pricing and its order-confirmation process.');
+    }
+  } catch (error) {
+    console.error('Unable to load public ordering configuration', error);
+    showCheckoutNotice(window.ui.sanitizeUserError(error, 'Ordering configuration is unavailable. Orders cannot be submitted.'));
+  }
 
   form.addEventListener('input', () => document.querySelector('#checkoutNotice').classList.add('d-none'));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const customerName = nameInput.value.trim();
     const phone = phoneInput.value.trim();
+    if (!publicOrderingEnabled) {
+      showCheckoutNotice('Order submission is currently disabled until the business configuration is complete.');
+      return;
+    }
     if (!cart.length) {
       showCheckoutNotice('Your cart is empty. Add a dish before placing an order.');
       return;
@@ -84,7 +112,7 @@ document.addEventListener('DOMContentLoaded', () => {
         throw new Error(`${unavailableItem.dishName} is no longer on today's menu. Please update your cart.`);
       }
 
-      const noteParts = ['Payment: pay at collection'];
+      const noteParts = ['Order request submitted; confirmation and payment are not handled by this website.'];
       const orderNotes = notesInput.value.trim();
       if (orderNotes) noteParts.push(`Customer note: ${orderNotes}`);
 
@@ -94,6 +122,7 @@ document.addEventListener('DOMContentLoaded', () => {
           daily_menu_id: Number(activeMenu.menu_id),
           customer_name: customerName,
           customer_phone: phone,
+          website_url: honeypotInput.value,
           notes: noteParts.join(' | '),
           items: cart.map((item) => ({ dish_id: Number(item.dishId), quantity: Number(item.quantity), notes: '' })),
         }),
@@ -101,7 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       localStorage.removeItem('annapooraniCart');
       localStorage.removeItem('annapooraniCheckoutDetails');
-      document.querySelector('#orderSuccessMessage').textContent = `Order #${result.order_id} has been received. The kitchen will confirm the total; payment is due at collection.`;
+      document.querySelector('#orderSuccessMessage').textContent = `Order request #${result.order_id} has been received. It is not confirmed or charged by this website.`;
       form.classList.add('d-none');
       document.querySelector('.order-summary').classList.add('d-none');
       document.querySelector('.checkout-heading').classList.add('d-none');
@@ -109,7 +138,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (error) {
       showCheckoutNotice(window.ui.sanitizeUserError(error, 'Unable to place the order. Please try again.'));
       submitButton.disabled = false;
-      submitButton.textContent = 'Place order · pay at collection';
+      submitButton.textContent = 'Check order availability';
     }
   });
 
