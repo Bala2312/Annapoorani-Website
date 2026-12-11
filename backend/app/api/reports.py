@@ -6,10 +6,64 @@ from sqlalchemy.orm import Session
 from app.core.security import require_permission
 from app.core.business_time import business_service_date
 from app.db.session import get_db
-from app.services.reporting_service import DailySummaryService, WeeklyReportService
+from app.services.reporting_service import DailySummaryService, ForecastValidationService, WeeklyReportService
 from app.models.daily_summary import DailySummary
+from app.services.mandi_price_service import MandiPriceService
 
 router = APIRouter()
+
+
+@router.get("/market-prices")
+def market_prices(
+    report_date: str | None = Query(default=None),
+    commodity: str | None = Query(default=None, max_length=120),
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("reports")),
+):
+    try:
+        target_date = date.fromisoformat(report_date) if report_date else business_service_date()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="report_date must be YYYY-MM-DD") from exc
+
+    summary = MandiPriceService.commodity_summary(db, target_date)
+    if commodity:
+        effective_date, rows = MandiPriceService.prices_for_date(db, target_date, commodity)
+        summary["selected_commodity"] = commodity
+        summary["selected_reporting_date"] = effective_date.isoformat() if effective_date else None
+        summary["market_records"] = [
+            {
+                "district": row.district,
+                "market": row.market,
+                "commodity": row.commodity,
+                "variety": row.variety,
+                "grade": row.grade,
+                "modal_price_per_quintal": float(row.modal_price_per_quintal),
+                "modal_price_per_kg": float(row.modal_price_per_kg),
+                "source": row.source,
+                "reporting_date": row.record_date.isoformat(),
+            }
+            for row in rows
+        ]
+    return summary
+
+
+@router.post("/market-prices/refresh")
+def refresh_market_prices(
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("market")),
+):
+    try:
+        return MandiPriceService.refresh(db, force=True)
+    except (RuntimeError, ValueError) as exc:
+        cached_status = MandiPriceService.status(db)
+        if cached_status["cache_used"]:
+            return {
+                **cached_status,
+                "status": "stale",
+                "error": str(exc),
+                "message": "Refresh failed; the latest successfully stored market data remains available.",
+            }
+        raise HTTPException(status_code=503, detail="Market data could not be refreshed and no cached data is available.") from exc
 
 
 @router.get("/eod/{report_date}")
@@ -28,6 +82,14 @@ def generate_eod_report(report_date: str, db: Session = Depends(get_db), _: obje
         return DailySummaryService.generate_for_date(db, date.fromisoformat(report_date))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="report_date must be YYYY-MM-DD") from exc
+
+
+@router.post("/eod")
+def generate_current_eod_report(db: Session = Depends(get_db), _: object = Depends(require_permission("reports"))):
+    try:
+        return DailySummaryService.generate_for_date(db, business_service_date())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/eod")
@@ -60,6 +122,19 @@ def forecast_report(db: Session = Depends(get_db), ingredient_id: int | None = Q
     from app.services.ai_learning_service import AIService
 
     return AIService.create_forecast(db, ingredient_id=ingredient_id, model_name="demand_forecast")
+
+
+@router.get("/forecast-validation")
+def forecast_validation(
+    report_date: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("reports")),
+):
+    try:
+        target_date = date.fromisoformat(report_date) if report_date else business_service_date()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="report_date must be YYYY-MM-DD") from exc
+    return ForecastValidationService.validate_day(db, target_date)
 
 
 @router.get("/purchase-recommendations")

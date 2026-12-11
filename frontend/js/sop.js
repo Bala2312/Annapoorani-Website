@@ -9,9 +9,29 @@ document.addEventListener('DOMContentLoaded', async () => {
   const resetFormButton = document.querySelector('#resetForm');
   const comboHelper = document.querySelector('#comboHelper');
   const isComboCheckbox = document.querySelector('#isCombo');
+  const dishImageInput = document.querySelector('#dishImage');
+  const dishImagePreview = document.querySelector('#dishImagePreview');
   let ingredientCatalog = [];
   let dishCatalog = [];
   let editingDishId = null; // Track the dish being edited
+
+  if (dishImageInput && dishImagePreview) {
+    dishImageInput.addEventListener('change', () => {
+      const file = dishImageInput.files && dishImageInput.files[0];
+      if (!file) {
+        dishImagePreview.src = '';
+        dishImagePreview.classList.add('d-none');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        dishImageInput.value = '';
+        setStatus('The dish photo must be 5 MB or smaller.', 'warning');
+        return;
+      }
+      dishImagePreview.src = URL.createObjectURL(file);
+      dishImagePreview.classList.remove('d-none');
+    });
+  }
 
   const setStatus = (message, variant = 'info') => {
     if (!status) return;
@@ -167,7 +187,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               <div class="small text-muted">${escapeHtml(dish.code)} • ${dish.is_combo ? 'Combo' : 'Base dish'}</div>
             </div>
             ${comboIndicator}
-            <button class="btn btn-sm btn-outline-primary edit-dish-btn" data-dish-id="${dish.id}">Edit</button>
+            <button class="btn btn-sm btn-outline-primary edit-dish-btn" data-dish-id="${Number(dish.id)}">Edit</button>
           </li>
         `;
       }).join('');
@@ -181,7 +201,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     } catch (error) {
       const message = window.ui.sanitizeUserError(error, 'Unable to load SOP items. Please try again.');
-      listRoot.innerHTML = `<li class="list-group-item"><div class="empty-state text-warning">${message}</div></li>`;
+      listRoot.innerHTML = `<li class="list-group-item"><div class="empty-state text-warning">${escapeHtml(message)}</div></li>`;
     }
   }
 
@@ -194,7 +214,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.querySelector('#dishCode').value = dish.code;
       document.querySelector('#dishName').value = dish.name;
       document.querySelector('#dishDescription').value = dish.description;
+      document.querySelector('#dishMenuLabel').value = dish.menu_label || '';
       document.querySelector('#isCombo').checked = dish.is_combo;
+      if (dishImageInput) dishImageInput.value = '';
+      if (dishImagePreview) {
+        if (dish.image_url) {
+          dishImagePreview.src = dish.image_url;
+          dishImagePreview.classList.remove('d-none');
+        } else {
+          dishImagePreview.src = '';
+          dishImagePreview.classList.add('d-none');
+        }
+      }
 
       // Update combo helper text based on combo status
       if (comboHelper) {
@@ -240,6 +271,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   function resetForm() {
     editingDishId = null;
     form.reset();
+    if (dishImagePreview) {
+      dishImagePreview.src = '';
+      dishImagePreview.classList.add('d-none');
+    }
     if (ingredientTableBody) {
       ingredientTableBody.innerHTML = '';
       ensureIngredientRow();
@@ -310,6 +345,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const code = document.querySelector('#dishCode').value.trim();
       const name = document.querySelector('#dishName').value.trim();
       const description = document.querySelector('#dishDescription').value.trim();
+      const menuLabel = document.querySelector('#dishMenuLabel').value.trim();
       const isCombo = document.querySelector('#isCombo').checked;
 
       if (!code || !name) {
@@ -355,6 +391,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         code,
         name,
         description,
+        menu_label: menuLabel,
         is_combo: isCombo,
         ingredient_rows: rows,
       };
@@ -383,6 +420,17 @@ document.addEventListener('DOMContentLoaded', async () => {
           });
           setStatus(`Dish saved: ${result.name}`, 'success');
           window.ui.showToast('Dish saved', 'success');
+        }
+
+        const selectedImage = dishImageInput && dishImageInput.files && dishImageInput.files[0];
+        if (selectedImage) {
+          const imageData = new FormData();
+          imageData.append('file', selectedImage);
+          await window.api.apiRequest(`/sop/dish/${result.dish_id}/image`, {
+            method: 'POST',
+            body: imageData,
+          });
+          window.ui.showToast('Dish photo uploaded', 'success');
         }
 
         resetForm();

@@ -1,9 +1,10 @@
 import os
 
 os.environ["APP_ENV"] = "test"
-os.environ["DATABASE_URL"] = "sqlite:///./cloud_kitchen_test.db"
+os.environ["DEPLOYMENT_ENV"] = "test"
+os.environ.setdefault("DATABASE_URL", "sqlite:///./cloud_kitchen_test.db")
 os.environ["SMS_PROVIDER"] = "mock"
-os.environ["ALLOW_TEST_DATABASE_RESET"] = "true"
+os.environ.setdefault("ALLOW_TEST_DATABASE_RESET", "true")
 
 import pytest
 from sqlalchemy.orm import Session
@@ -54,6 +55,7 @@ def db():
         from app.models.recipe import RecipeSOP
         from app.models.ingredient import Ingredient
         from app.models.inventory import InventoryMovement
+        from app.models.inventory import MandiPriceRecord, MandiPriceSyncRun
         from app.models.notification import Notification
         from app.models.audit import AuditLog
         from app.models.daily_summary import DailySummary
@@ -76,6 +78,8 @@ def db():
         db.query(DailyMenuItem).delete()
         db.query(DailyMenu).delete()
         db.query(InventoryMovement).delete()
+        db.query(MandiPriceRecord).delete()
+        db.query(MandiPriceSyncRun).delete()
         db.query(Notification).delete()
         db.query(AuditLog).delete()
         db.query(DailySummary).delete()

@@ -6,6 +6,7 @@
     <title>Stock Master - Sri Annapoorani Veg Delight</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link rel="stylesheet" href="/css/style.css" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body class="app-body">
     <div class="app-shell">
@@ -69,12 +70,13 @@
                     <th>Stock Name</th>
                     <th>Category</th>
                     <th>Unit</th>
+                    <th>Market commodity mapping</th>
                     <th>Active</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="stockTableBody">
-                  <tr><td colspan="6" class="text-center"><div class="loading-state">Loading stock items…</div></td></tr>
+                  <tr><td colspan="7" class="text-center"><div class="loading-state">Loading stock items…</div></td></tr>
                 </tbody>
               </table>
             </div>
@@ -106,6 +108,11 @@
                     <div class="mb-3">
                       <label class="form-label" for="editStockUnit">Unit</label>
                       <input type="text" class="form-control" id="editStockUnit" placeholder="e.g. kg" />
+                    </div>
+                    <div class="mb-3">
+                      <label class="form-label" for="editMarketCommodity">Mandi commodity</label>
+                      <input type="text" class="form-control" id="editMarketCommodity" placeholder="Exact Agmarknet commodity name" />
+                      <div class="form-text">Leave blank to match an exact ingredient name. Use the exact reported name for aliases or variants.</div>
                     </div>
                     <div class="mb-3 form-check">
                       <input type="checkbox" class="form-check-input" id="editIsActive" />

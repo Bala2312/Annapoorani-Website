@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const editStockName = document.querySelector('#editStockName');
   const editStockCategory = document.querySelector('#editStockCategory');
   const editStockUnit = document.querySelector('#editStockUnit');
+  const editMarketCommodity = document.querySelector('#editMarketCommodity');
   const editIsActive = document.querySelector('#editIsActive');
   const editStockSaveBtn = document.querySelector('#editStockSaveBtn');
 
@@ -24,13 +25,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       allStockItems = resp || [];
       renderTable(allStockItems);
     } catch (error) {
-      tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-danger">${window.ui.sanitizeUserError(error, 'Unable to load stock items')}</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="7" class="text-center text-danger">${window.ui.escapeHtml(window.ui.sanitizeUserError(error, 'Unable to load stock items'))}</td></tr>`;
     }
   };
 
   const renderTable = (items) => {
     if (!items || items.length === 0) {
-      tableBody.innerHTML = '<tr><td colspan="6" class="text-center">No stock items found</td></tr>';
+      tableBody.innerHTML = '<tr><td colspan="7" class="text-center">No stock items found</td></tr>';
       return;
     }
     tableBody.innerHTML = items.map(item => {
@@ -38,18 +39,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? '<span class="badge bg-success">Yes</span>'
         : '<span class="badge bg-danger">No</span>';
       return `
-        <tr data-code="${item.code}">
-          <td>${item.code}</td>
-          <td>${item.name}</td>
-          <td>${item.category}</td>
-          <td>${item.unit}</td>
+        <tr data-code="${window.ui.escapeHtml(item.code)}">
+          <td>${window.ui.escapeHtml(item.code)}</td>
+          <td>${window.ui.escapeHtml(item.name)}</td>
+          <td>${window.ui.escapeHtml(item.category)}</td>
+          <td>${window.ui.escapeHtml(item.unit)}</td>
+          <td>${window.ui.escapeHtml(item.market_commodity || '')}</td>
           <td>${activeBadge}</td>
           <td>
             <button type="button" class="btn btn-sm btn-outline-primary me-1 edit-btn">Edit</button>
           </td>
         </tr>
       `;
-    }).join('';
+    }).join('');
 
     // attach edit event listeners
     document.querySelectorAll('.edit-btn').forEach(btn => {
@@ -63,6 +65,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         editStockName.value = item.name;
         editStockCategory.value = item.category;
         editStockUnit.value = item.unit;
+        editMarketCommodity.value = item.market_commodity || '';
         editIsActive.checked = item.is_active;
         editStockStatus.classList.add('d-none');
         const modal = new bootstrap.Modal(document.querySelector('#editStockModal'));
@@ -78,6 +81,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const newName = editStockName.value.trim();
     const newCategory = editStockCategory.value.trim();
     const newUnit = editStockUnit.value.trim();
+    const newMarketCommodity = editMarketCommodity.value.trim();
     const newActive = editIsActive.checked;
 
     if (!newCode || !newName || !newCategory || !newUnit) {
@@ -103,9 +107,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         name: newName,
         category: newCategory,
         unit: newUnit,
+        market_commodity: newMarketCommodity,
         is_active: newActive
       };
-      await window.api.apiRequest(`/api/stock-master/${editingStockCode}`, {
+      await window.api.apiRequest(`/api/stock-master/${encodeURIComponent(editingStockCode)}`, {
         method: 'PUT',
         body: JSON.stringify(payload)
       });

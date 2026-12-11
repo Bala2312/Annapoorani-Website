@@ -88,7 +88,7 @@ def test_guest_order_open_lock_and_sop_recommendation_flow(client):
         menu = DailyMenu(service_date=date.today(), meal_service="lunch", status="draft")
         db.add(menu)
         db.flush()
-        db.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=1))
+        db.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=1, unit_price=10))
         db.commit()
         menu_id, dish_id = menu.id, dish.id
     finally:
@@ -97,6 +97,7 @@ def test_guest_order_open_lock_and_sop_recommendation_flow(client):
     open_response = client.post("/api/menu/open", headers=headers, json={"dish_ids": [dish_id]})
     assert open_response.status_code == 200
     assert open_response.json()["status"] == "published"
+    client.cookies.clear()
 
     order_response = client.post("/api/orders/public", json={
         "daily_menu_id": menu_id,
@@ -209,7 +210,12 @@ def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, cli
     db.add(menu)
     db.flush()
     db.add_all([
-        DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=index + 1)
+        DailyMenuItem(
+            daily_menu_id=menu.id,
+            dish_id=dish.id,
+            display_order=index + 1,
+            unit_price=10,
+        )
         for index, dish in enumerate(dishes)
     ])
     db.commit()
@@ -217,6 +223,7 @@ def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, cli
 
     opened = client.post("/api/menu/open", headers=headers, json={"dish_ids": [dish.id for dish in dishes]})
     assert opened.status_code == 200
+    client.cookies.clear()
 
     orders = []
     for index in range(20):
@@ -239,6 +246,12 @@ def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, cli
         json={"daily_menu_id": menu_id},
     ).json()
     assert len(first_prediction["predictions"]) == 10
+    from app.models.production import StockConsumption
+
+    db.expire_all()
+    saved_predictions = db.query(StockConsumption).all()
+    assert len(saved_predictions) == 10
+    assert all(row.predicted_quantity is not None for row in saved_predictions)
 
     db.expire_all()
     stock_after_allocation = {
@@ -315,7 +328,12 @@ def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, cli
     db.add(next_menu)
     db.flush()
     db.add_all([
-        DailyMenuItem(daily_menu_id=next_menu.id, dish_id=dish.id, display_order=index + 1)
+        DailyMenuItem(
+            daily_menu_id=next_menu.id,
+            dish_id=dish.id,
+            display_order=index + 1,
+            unit_price=10,
+        )
         for index, dish in enumerate(dishes)
     ])
     db.commit()

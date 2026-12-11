@@ -27,6 +27,7 @@ class DailySummary(Base):
     waste_quantities: Mapped[str] = mapped_column(Text, default="{}")
     shortages: Mapped[str] = mapped_column(Text, default="{}")
     allocation_totals: Mapped[str] = mapped_column(Text, default="{}")
+    cost_analysis: Mapped[str] = mapped_column(Text, default="{}")
     service_reconciliation_status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
     fulfilled_orders: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     cancelled_orders: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

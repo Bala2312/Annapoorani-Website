@@ -2,67 +2,72 @@
 
 ## Status
 
-**Not ready for public production ordering or deployment.** The application has safer startup, inventory, authentication, and model-promotion behavior, but required business decisions and production integrations are still missing. No production database was accessed or changed, and no deployment or external account was connected.
+**Not ready for public production ordering or deployment.** Menu prices, 18% GST, dated Tamil Nadu market pricing, EOD costing, and measured forecast validation are implemented. The configured local PostgreSQL database was backed up before applying the additive schema migration, and its initial real mandi refresh succeeded. Daily backup and mandi refresh tasks are registered locally, and a backup was also restored into a disposable PostgreSQL test database. Production deployment, production Redis, external alert delivery, and owner-dependent checkout integrations remain unverified or unconfigured.
 
-## Completed
+## Completed technical work
 
-- **Startup safety:** Test mode requires an explicit SQLite database named `*_test.db` or `*_test.sqlite3` and `ALLOW_TEST_DATABASE_RESET=true`. Staging and production cannot run as test. Only test startup drops tables; development SQLite creates missing tables additively. Production does not create/drop tables or seed demo dishes, ingredients, or stock.
-- **Inventory and traceability:** Service locking and stock allocation share a transaction and are idempotent. Chef Log records measured consumption, returns, waste, shortages, and yield. Returns and measured overuse create inventory movements; the yield audit records the actor and ingredient measurements. Reconciliation reports actual used/wasted quantities separately from returns and shortages.
-- **Authentication and access:** Existing RBAC checks remain active. Logout revokes outstanding tokens through a user token version. Login, OTP, and public-order submissions have configurable per-process rate limits; public orders also have a honeypot. Invalid configured roles fail closed.
-- **Production safeguards:** Public ordering defaults off in staging/production. Attempting to enable it before prices, taxes, delivery fees, and payment/confirmation behavior are implemented causes startup to fail. Mock SMS and development OTP disclosure are prohibited in deployable environments.
-- **AI/ML reliability:** Ingredient-consumption training accepts only measured ingredient-level observations with no unresolved shortage. Actual yield and structured/unit-validated waste are recorded as separate observations. Candidate models are evaluated on a later time holdout and promoted only when they strictly beat the baseline/incumbent; artifacts are versioned. Free-form remarks are retained, but do not by themselves train ingredient-consumption recommendations.
-- **Health and operations:** Separate liveness and database-readiness routes are available. Operational settings are exposed through a protected, read-only API and the Settings page; values are not saved to browser-local fake settings. The checkout UI states that an order is unconfirmed and uncharged.
-- **Backups:** A PostgreSQL/SQLite backup command is provided. Restore is deliberately restricted to test-mode SQLite and a new file under the operating-system temporary directory. A temporary SQLite backup/restore round-trip passed.
-- **Configuration template:** `.env.example` contains placeholders/empty values, not production credentials or invented business policies.
+- **Startup safety:** Test mode requires an explicit SQLite test database and `ALLOW_TEST_DATABASE_RESET=true`; it is rejected for staging/production. Only test startup may drop tables. Development SQLite initialization is additive. Production does not create/drop tables or seed demo dishes, ingredients, or stock.
+- **Inventory and traceability:** Service locking/allocation remains transactional and idempotent. Chef Log records measured consumption, returns, waste, shortages, and yield; inventory movements and reconciliation use recorded actuals. The existing workflow regression tests remain green.
+- **Authentication and access:** First-party login issues an HttpOnly, SameSite=Lax session cookie (Secure in staging/production) and a signed CSRF cookie. Unsafe cookie-authenticated requests require a matching signed CSRF token. Bearer authentication remains available for existing API clients; logout revokes tokens, login/session responses are `no-store`, and existing RBAC tests pass. The frontend no longer persists bearer tokens in localStorage; it stores only the non-secret user profile.
+- **CSP/XSS and browser headers:** CSP disallows inline scripts and event-handler attributes, restricts connections to explicit configured origins, and adds `base-uri`, `object-src`, and `frame-ancestors` protections. Responses also set content-type, framing, referrer, permissions, and opener protections; deployable environments add HSTS and `upgrade-insecure-requests`. Dynamic backend values in reviewed HTML sinks are escaped or converted to numeric values. Login redirect targets are restricted to same-origin paths.
+- **Known CSP exception:** Existing presentation uses inline styles, so `style-src 'unsafe-inline'` remains. It does not enable inline scripts. Removing this exception requires migrating existing inline style attributes/blocks.
+- **Favicon and page requests:** All HTML pages reference the tracked favicon; `/favicon.ico` redirects to `/favicon.svg`.
+- **Distributed rate limits:** Public orders, login, and OTP have configurable limits. Deployable environments require Redis over TLS (`rediss://`); Redis uses an atomic server-time sliding window and hashed client identities. Requests fail closed when Redis is unavailable, and readiness reports it. Development/test may use the per-process in-memory limiter.
+- **Health and schema readiness:** Liveness is independent of database readiness. Readiness reports database, rate-limit, and Alembic current/head revisions; staging/production return HTTP 503 when the database/Redis is unavailable or migrations are missing/behind. Migrations are not run automatically during startup.
+- **Pricing and EOD:** Admin menu items accept unit prices; customer checkout calculates 18% GST. EOD reporting prices measured Chef Log usage or SOP/order estimates only with dated reported market prices. Incomplete prices remain unavailable; rough profit/loss excludes GST, gas, labour, and other overheads.
+- **Market prices:** Dharun Mandi is the no-key primary source; an optional data.gov.in fallback requires an owner-provided API key/resource ID. Validated snapshots are stored in the configured SQLAlchemy database, retained when refresh fails, and displayed with reporting dates and ₹/kg conversion. The initial live refresh saved **7,070 rows across 81 commodities**, dated **2026-12-11**. Refresh updates matching records and adds new ones without deleting unmatched prices or other business data.
+- **Forecast validation:** The per-service forecast recommendation is saved at service lock and compared daily with measured Chef Log quantities. Missing actuals remain pending rather than being fabricated.
+- **Backup and recovery:** Daily Windows Task Scheduler tasks are registered for backup at 02:00 and mandi refresh at 11:00 local time. Backups go to `%LOCALAPPDATA%\AnnapooraniBackups` with 24-hour retention. A PostgreSQL backup was restored and checked in a loopback disposable test database, which was then removed. The tasks use the current Windows user with an interactive logon, so the user must be signed in.
+- **Monitoring:** Server errors, job failures, and successful operational job events use a vendor-neutral adapter with safe logging fallback. Configure `MONITORING_WEBHOOK_URL` and optionally `MONITORING_WEBHOOK_TOKEN` to deliver events to an owner-selected HTTPS endpoint; external delivery is not configured.
+- **Configuration:** Business timezone/cutoff, contact data, order confirmation/payment mode, expense categories, staff permissions, operational policies, Redis, backup settings, market-provider fallback, and monitoring are configurable. No external prices or business policies were fabricated. Public ordering defaults off in staging/production pending delivery, payment, confirmation, and refund policies.
 
-## Validation performed
+## Validation and actual results
 
-- Backend: `python -m pytest backend\tests -q` — **68 passed**, 2 deprecation warnings (Starlette test-client API and Pydantic class-based config in `stock_master.py`).
-- Order/inventory workflow: the end-to-end test created 10 SOPs, placed 20 guest orders, locked the service, recorded measured cooking usage, verified stock updates and reconciliation, and checked a subsequent ingredient recommendation.
-- Security tests: authentication, RBAC, logout token revocation, login throttling, public-order throttling, and honeypot rejection passed.
-- Health tests: liveness remains available while database readiness reports HTTP 503 when the database is unavailable.
-- Frontend: `node --check` passed for checkout, settings, API, and Chef Log scripts. A temporary local browser run verified login, dashboard, Settings data loading, checkout rendering, and no JavaScript page errors. The temporary server and its isolated database were stopped/removed.
-- Migrations: Alembic reports a single head (`20261210_0002`); offline PostgreSQL SQL generation completed through the full migration chain. No live PostgreSQL migration was run.
-- **Important migration caveat:** the historical timezone migration uses PostgreSQL-specific column alterations and cannot be executed against SQLite. SQLite test startup uses guarded metadata setup rather than Alembic. Apply migrations first to a disposable PostgreSQL staging database and verify the resulting schema before production.
+- **Backend:** `pytest backend/tests -q` — **91 passed, 3 warnings**. Warnings are dependency/deprecation and Windows joblib CPU-detection warnings; pytest-asyncio also reports that its fixture loop scope is not explicitly configured.
+- **Security/readiness coverage:** Tests cover cookie sessions and CSRF, bearer compatibility, RBAC, production configuration guards, Redis limiter behavior/fail-closed behavior, liveness/readiness, missing/behind schema states, deployable security headers, backup retention/SQLite restore, and disposable PostgreSQL restore guards.
+- **Frontend syntax:** `node --check` passed for all **17 JavaScript files**.
+- **Browser smoke test:** A fresh test-only server and SQLite database were used. All **18 tested public/admin page routes returned HTTP 200**. No same-origin HTTP errors, failed same-origin requests, page exceptions, or console errors were observed. Login established a working cookie session; the bearer token was absent from localStorage; an external redirect target fell back to the dashboard. The favicon resolved successfully, the cart indicator appeared on all five public pages, and a malicious-looking dish name rendered as text rather than injected markup.
+- **Market/EOD/forecast:** Focused tests cover per-quintal conversion, provider fallback, fixed GST, no duplicate SOP costing, missing-price profit suppression, and saved-forecast validation.
+- **Migrations and PostgreSQL:** PostgreSQL offline migration SQL generation passed; the new migration also upgraded a disposable SQLite schema from its parent revision. A full historical SQLite upgrade is blocked by an older migration that uses PostgreSQL-only `ALTER COLUMN ... TYPE`. A local PostgreSQL backup was restored and verified against the Alembic revision in a disposable test database, then that database was removed. Use a newly provisioned staging database for a live migration rehearsal.
+- **Redis:** Redis server binaries/service were not available locally. Limiter atomicity and failure behavior were tested with fakes; no live Redis integration test was possible.
+- **Test isolation:** Backend tests now honor an explicitly supplied test database URL while keeping the test deployment mode, so verification can use a fresh `*_test.db` instead of reusing an existing test file.
 
 ## Ready now
 
-- Local development and automated tests using isolated SQLite.
-- PostgreSQL backup generation when `pg_dump` is installed and the selected database is configured.
-- Read-only operational settings, liveness/readiness checks, and existing kitchen workflows.
-- The production application can start with public ordering disabled after valid PostgreSQL, secret, CORS, and deployment settings are supplied.
+- Local development and SQLite-backed regression tests.
+- First-party cookie/CSRF flow, legacy bearer API clients, and existing RBAC.
+- Static site pages, favicon, current frontend assets, and the tested menu/cart rendering.
+- Local liveness/readiness endpoints and production checks that block stale/missing schemas or unavailable Redis.
+- Scheduled local backup/mandi tasks and a verified local PostgreSQL backup restore rehearsal.
 
-## Pending owner configuration
+## Pending configuration or owner input
 
-Provide and approve the following before launch; no values have been guessed:
+Provide/approve these before production use; none were guessed:
 
-1. Hosting provider, deployment region, production domain, TLS/DNS ownership, and production database/backup retention arrangements.
-2. Actual dish prices, currency, tax treatment/rates, and delivery fees.
-3. Whether customers pay online or by manual collection; if online, the selected payment gateway and its credentials. Also provide the actual order confirmation process.
-4. Business phone number and email destination for contact enquiries and order communications.
+1. Hosting provider, deployment region, production domain, TLS/DNS ownership, and production database.
+2. Owner-provisioned Redis TLS URL and credentials for distributed rate limiting.
+3. Approved delivery fees, order confirmation process, payment method, cancellation/refund policy, and production checkout behavior. Menu prices and the requested 18% GST are implemented, but public production ordering remains disabled.
+4. Business phone and email destinations for contact enquiries and order communications.
 5. Twilio account SID, auth token, sender number, and approval to enable SMS.
-6. Official market-price provider/source and credentials, if market-price ingestion is required.
+6. Optional data.gov.in fallback API key and resource ID; Dharun Mandi works as the primary source without a key.
 7. Approved privacy, cancellation, refund, and allergy policies.
-8. Confirmation of the business IANA timezone and service-day cutoff. Current configurable defaults are `Asia/Kolkata` and `00:00`; confirm or replace them.
-9. Approved staff roles/permission overrides and expense categories, if the current defaults/configuration are not sufficient.
-10. Monitoring/error-alert provider and credentials, plus the backup schedule and retention period for the chosen host.
+8. Confirmation of business timezone and service-day cutoff. Current configurable defaults are `Asia/Kolkata` and `00:00`.
+9. Approved staff roles/permission overrides, expense categories, and operational policies if current configuration is insufficient.
+10. HTTPS monitoring webhook endpoint/token, if external error and operational notifications are wanted.
 
-## Technical blockers / not implemented
+## Not implemented or not yet verified
 
-- Production public ordering, pricing, taxes, delivery-fee calculation, payment processing, and configured order confirmation are not implemented. Do not enable public ordering in production.
-- SMS, official market-price ingestion, monitoring/error alerts, customer enquiry delivery, hosting/domain setup, and deployment are not connected.
-- Backup creation is available as a command, but scheduling and alerting are not installed. PostgreSQL restore has not been rehearsed; use a disposable PostgreSQL database and a host-specific runbook before relying on recovery.
-- Rate limiting is in-memory and per application process. It does not coordinate across workers or survive restarts. Add a trusted reverse-proxy/WAF distributed limit before public launch; do not trust arbitrary forwarded-IP headers.
-- Admin/staff bearer tokens remain in browser `localStorage`, so an XSS issue could expose them. Keep frontend dependencies and CSP/XSS controls under review; consider an HttpOnly secure-cookie session design before handling sensitive production traffic.
-- PostgreSQL migration generation was checked offline only. A successful migration and restore rehearsal on the selected PostgreSQL provider remain release gates.
-- Readiness currently checks database connectivity, not the current Alembic revision or schema compatibility. Migration status must be checked during deployment until a schema-readiness probe is added.
-- A favicon request returns 404 in the browser; it does not affect application/API behavior but should be supplied before launch.
+- Production hosting/domain/deployment, production database provisioning, and a staging/production PostgreSQL migration/restore rehearsal.
+- Live Redis integration, Redis credentials, and deployment-specific reverse-proxy/network configuration.
+- External monitoring/error-alert delivery until an owner endpoint/token is configured.
+- Automated backup/mandi task execution beyond the locally verified backup/restore; task runs require the current user to be signed in.
+- Payment gateway, delivery fees, configured order confirmation, public production ordering, SMS, and business contact message routing.
+- Final approved business policies and timezone/service-day cutoff.
 
 ## Safe release sequence
 
-1. Supply the owner decisions above and configure deployment secrets out-of-band.
-2. Provision PostgreSQL and apply Alembic migrations to a disposable staging database; verify migration status, permissions, backup, and restore.
-3. Configure and verify real prices, confirmation/payment behavior, privacy/allergy policies, contact routing, and staff access.
-4. Enable public ordering only after the pricing and checkout workflow is implemented and tested end-to-end.
-5. Configure edge rate limiting, monitoring/alerts, scheduled backups, and a rehearsed recovery procedure.
-6. Deploy only after owner approval. No deployment or external integration was performed in this task.
+1. Supply owner decisions and provision deployment secrets/services out of band.
+2. Run migrations and verify backup/restore on a newly provisioned disposable PostgreSQL staging database; confirm `/health/ready` reports the current Alembic revision and connected Redis.
+3. Configure and test confirmation/payment, delivery, customer policies, contact routing, staff permissions, and an owner-approved monitoring webhook. Review the installed local backup/mandi task schedules.
+4. Enable public ordering only after the production checkout and business rules are complete and end-to-end tested.
+5. Deploy only with owner approval. No deployment, purchase, subscription, external account connection, or production database operation was performed here.

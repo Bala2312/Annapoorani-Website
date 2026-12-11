@@ -16,6 +16,7 @@ class StockItemBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=150)
     category: str = Field(..., min_length=1, max_length=80)
     unit: str = Field(..., min_length=1, max_length=50)
+    market_commodity: str = Field(default="", max_length=120)
     is_active: bool = Field(default=True)
 
 class StockItemCreate(StockItemBase):
@@ -25,6 +26,7 @@ class StockItemUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=150)
     category: Optional[str] = Field(None, min_length=1, max_length=80)
     unit: Optional[str] = Field(None, min_length=1, max_length=50)
+    market_commodity: Optional[str] = Field(None, max_length=120)
     is_active: Optional[bool] = Field(None)
 
 class StockItemResponse(StockItemBase):
@@ -74,6 +76,7 @@ def update_stock_item(
         "name": item.name,
         "category": item.category,
         "unit": item.unit,
+        "market_commodity": item.market_commodity,
         "is_active": item.is_active
     }
     
@@ -90,6 +93,8 @@ def update_stock_item(
         item.category = item_update.category
     if item_update.unit is not None:
         item.unit = item_update.unit
+    if item_update.market_commodity is not None:
+        item.market_commodity = item_update.market_commodity.strip()
     if item_update.is_active is not None:
         item.is_active = item_update.is_active
     
@@ -102,6 +107,7 @@ def update_stock_item(
         "name": item.name,
         "category": item.category,
         "unit": item.unit,
+        "market_commodity": item.market_commodity,
         "is_active": item.is_active
     }
     changed_fields = {k: {"old": old_values[k], "new": new_values[k]} for k in old_values if old_values[k] != new_values[k]}

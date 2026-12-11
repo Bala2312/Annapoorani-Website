@@ -26,6 +26,7 @@ class DashboardService:
         if menu is None:
             return {
                 "service": None,
+                "service_date": None,
                 "daily_menu_id": None,
                 "orders": 0,
                 "total_orders": 0,
@@ -42,6 +43,7 @@ class DashboardService:
                 },
                 "eod_status": {
                     "ready": False,
+                    "can_generate": False,
                     "errors": ["Open a service before generating the daily summary."],
                     "warnings": [],
                     "missing_yield_entries": [],
@@ -57,7 +59,12 @@ class DashboardService:
                 },
             }
 
-        total_orders = sum(item.quantity for order in menu.orders for item in order.items)
+        total_orders = sum(
+            item.quantity
+            for order in menu.orders
+            if order.status != "cancelled"
+            for item in order.items
+        )
         batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == menu.id).all()
         yield_logged = (
             db.query(YieldEntry)
@@ -170,6 +177,7 @@ class DashboardService:
 
         return {
             "service": menu.meal_service,
+            "service_date": menu.service_date.isoformat(),
             "daily_menu_id": menu.id,
             "orders": total_orders,
             "total_orders": total_orders,
@@ -192,6 +200,7 @@ class DashboardService:
             },
             "eod_status": {
                 "ready": eod_status.get("ready", False),
+                "can_generate": eod_status.get("can_generate", False),
                 "errors": eod_status.get("errors", []),
                 "warnings": eod_status.get("warnings", []),
                 "missing_yield_entries": eod_status.get("missing_yield_entries", []),

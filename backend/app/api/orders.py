@@ -132,6 +132,7 @@ def create_public_order(payload: PublicOrderCreateRequest, request: Request, db:
                 {"dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes}
                 for item in payload.items
             ],
+            require_price=True,
         )
         return {"message": "Order created", "order_id": order.id, "status": order.status}
     except ValueError as exc:
@@ -180,6 +181,12 @@ def get_order(order_id: int, db: Session = Depends(get_db), _: object = Depends(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     return {"id": order.id, "status": order.status, "customer_name": order.customer_name, "items": [
-        {"id": item.id, "dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes}
+        {
+            "id": item.id,
+            "dish_id": item.dish_id,
+            "quantity": item.quantity,
+            "unit_price": float(item.unit_price) if item.unit_price is not None else None,
+            "notes": item.notes,
+        }
         for item in order.items
-    ]}
+    ], **OrderService._order_totals(order.items)}

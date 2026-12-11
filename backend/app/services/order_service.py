@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.core.pricing import calculate_gst, round_rupees
 from app.models.dish import Dish
 from app.models.inventory import InventoryMovement
 from app.models.menu import DailyMenu, DailyMenuItem
@@ -20,6 +22,22 @@ class OrderService:
             .first()
             is not None
         )
+
+    @staticmethod
+    def _order_totals(items: list[OrderItem]) -> dict:
+        if any(item.unit_price is None for item in items):
+            return {"subtotal": None, "gst": None, "gst_rate_percent": 18, "total_amount": None}
+        subtotal = round_rupees(sum(
+            (Decimal(str(item.unit_price)) * int(item.quantity) for item in items),
+            Decimal("0"),
+        ))
+        gst = calculate_gst(subtotal)
+        return {
+            "subtotal": float(subtotal),
+            "gst": float(gst),
+            "gst_rate_percent": 18,
+            "total_amount": float(subtotal + gst),
+        }
 
     @staticmethod
     def create_order(
@@ -60,7 +78,17 @@ class OrderService:
         db.add(order)
         db.flush()
 
-        item = OrderItem(order_id=order.id, dish_id=dish_id, quantity=int(quantity), notes=notes)
+        menu_item = db.query(DailyMenuItem).filter(
+            DailyMenuItem.daily_menu_id == daily_menu_id,
+            DailyMenuItem.dish_id == dish_id,
+        ).first()
+        item = OrderItem(
+            order_id=order.id,
+            dish_id=dish_id,
+            quantity=int(quantity),
+            unit_price=menu_item.unit_price if menu_item else None,
+            notes=notes,
+        )
         db.add(item)
         db.commit()
         db.refresh(order)
@@ -85,6 +113,7 @@ class OrderService:
         customer_phone: str | None = None,
         notes: str = "",
         items: list[dict],
+        require_price: bool = False,
     ) -> Order:
         """Create a single order with multiple items atomically."""
         if not items or len(items) == 0:
@@ -98,6 +127,12 @@ class OrderService:
         if daily_menu.status != "published":
             raise ValueError("This service is not open for orders.")
 
+        menu_items = db.query(DailyMenuItem).filter(
+            DailyMenuItem.daily_menu_id == daily_menu_id,
+            DailyMenuItem.dish_id.in_({item.get("dish_id") for item in items}),
+        ).all()
+        menu_item_by_dish = {menu_item.dish_id: menu_item for menu_item in menu_items}
+
         # Validate all dishes are on menu
         for item in items:
             dish_id = item.get("dish_id")
@@ -108,6 +143,13 @@ class OrderService:
                 dish = db.query(Dish).filter(Dish.id == dish_id).first()
                 dish_name = dish.name if dish else f"ID {dish_id}"
                 raise ValueError(f"Dish '{dish_name}' is not available on the selected daily menu.")
+            menu_item = menu_item_by_dish.get(dish_id)
+            if require_price and (
+                menu_item is None
+                or menu_item.unit_price is None
+                or Decimal(str(menu_item.unit_price)) <= 0
+            ):
+                raise ValueError("A customer order cannot be placed until every menu item has a configured price.")
             if db.query(Dish.id).filter(Dish.id == dish_id, Dish.is_active.is_(True)).first() is None:
                 raise ValueError(f"Dish ID {dish_id} is inactive and cannot be ordered.")
 
@@ -127,7 +169,14 @@ class OrderService:
             dish_id = item.get("dish_id")
             quantity = item.get("quantity", 1)
             item_notes = item.get("notes", "")
-            order_item = OrderItem(order_id=order.id, dish_id=dish_id, quantity=int(quantity), notes=item_notes)
+            menu_item = menu_item_by_dish.get(dish_id)
+            order_item = OrderItem(
+                order_id=order.id,
+                dish_id=dish_id,
+                quantity=int(quantity),
+                unit_price=menu_item.unit_price if menu_item else None,
+                notes=item_notes,
+            )
             db.add(order_item)
 
         db.commit()
@@ -154,7 +203,17 @@ class OrderService:
         if not OrderService._dish_is_on_menu(db, order.daily_menu_id, dish_id):
             raise ValueError("Dish is not on the active menu for this order.")
 
-        item = OrderItem(order_id=order.id, dish_id=dish_id, quantity=int(quantity), notes=notes)
+        menu_item = db.query(DailyMenuItem).filter(
+            DailyMenuItem.daily_menu_id == order.daily_menu_id,
+            DailyMenuItem.dish_id == dish_id,
+        ).first()
+        item = OrderItem(
+            order_id=order.id,
+            dish_id=dish_id,
+            quantity=int(quantity),
+            unit_price=menu_item.unit_price if menu_item else None,
+            notes=notes,
+        )
         db.add(item)
         db.commit()
         db.refresh(item)
@@ -184,10 +243,13 @@ class OrderService:
                         "dish_id": item.dish_id,
                         "dish_name": item.dish.name,
                         "quantity": item.quantity,
+                        "unit_price": float(item.unit_price) if item.unit_price is not None else None,
+                        "line_total": float(round_rupees(Decimal(str(item.unit_price)) * item.quantity)) if item.unit_price is not None else None,
                         "notes": item.notes,
                     }
                     for item in order.items
                 ],
+                **OrderService._order_totals(order.items),
             }
             for order in orders
         ]

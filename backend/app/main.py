@@ -26,6 +26,8 @@ from app.api.notifications import router as notifications_router
 from app.api.stock_master import router as stock_master_router
 from app.api.settings import router as settings_router
 from app.core.config import APP_ENV, CORS_ALLOW_ORIGINS, DATABASE_URL
+from app.core.config import MONITORING_WEBHOOK_TOKEN, MONITORING_WEBHOOK_URL
+from app.ops.monitoring import WebhookMonitoringProvider, install_monitoring_provider, report_exception, report_message
 from app.db.base import Base
 from app.db.database import engine
 
@@ -47,6 +49,10 @@ def initialize_database() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    if MONITORING_WEBHOOK_URL:
+        install_monitoring_provider(
+            WebhookMonitoringProvider(MONITORING_WEBHOOK_URL, MONITORING_WEBHOOK_TOKEN)
+        )
     initialize_database()
     yield
 
@@ -72,17 +78,11 @@ async def log_request_failures(request: Request, call_next):
     started_at = perf_counter()
     try:
         response = await call_next(request)
-    except Exception:
-        logger.exception("Unhandled request error method=%s path=%s", request.method, request.url.path)
+    except Exception as exc:
+        report_exception(exc, {"method": request.method, "path": request.url.path})
         raise
     if response.status_code >= 500:
-        logger.error(
-            "Request returned server error method=%s path=%s status=%s duration_ms=%.1f",
-            request.method,
-            request.url.path,
-            response.status_code,
-            (perf_counter() - started_at) * 1000,
-        )
+        report_message("HTTP request returned a server error.", {"method": request.method, "path": request.url.path, "status": str(response.status_code), "duration_ms": f"{(perf_counter() - started_at) * 1000:.1f}"})
     return response
 
 app.include_router(ai_router, prefix="/api/ai", tags=["ai"])

@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -12,6 +15,9 @@ from app.models.recipe import RecipeSOP
 from app.services.sop_service import SOPService
 
 router = APIRouter()
+
+ALLOWED_DISH_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+MAX_DISH_IMAGE_BYTES = 5 * 1024 * 1024
 
 
 def _validate_sop_rows(db: Session, is_combo: bool, rows: list[dict]) -> None:
@@ -44,6 +50,7 @@ class DishCreateRequest(BaseModel):
     code: str
     name: str
     description: str = ""
+    menu_label: str = Field(default="", max_length=40)
     is_combo: bool = False
     ingredient_rows: list[dict] = []
 
@@ -52,8 +59,48 @@ class DishUpdateRequest(BaseModel):
     code: str
     name: str
     description: str = ""
+    menu_label: str = Field(default="", max_length=40)
     is_combo: bool = False
     ingredient_rows: list[dict] = []
+
+
+@router.post("/dish/{dish_id}/image")
+async def upload_dish_image(
+    dish_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("sop")),
+):
+    dish = db.query(Dish).filter(Dish.id == dish_id).first()
+    if not dish:
+        raise HTTPException(status_code=404, detail="Dish not found")
+
+    content_type = (file.content_type or "").lower()
+    extension = ALLOWED_DISH_IMAGE_TYPES.get(content_type)
+    if not extension:
+        raise HTTPException(status_code=422, detail="Upload a JPG, PNG, or WebP image.")
+
+    contents = await file.read(MAX_DISH_IMAGE_BYTES + 1)
+    if not contents:
+        raise HTTPException(status_code=422, detail="The image file is empty.")
+    if len(contents) > MAX_DISH_IMAGE_BYTES:
+        raise HTTPException(status_code=422, detail="The image must be 5 MB or smaller.")
+
+    upload_dir = Path(__file__).resolve().parents[3] / "frontend" / "assets" / "images" / "dishes"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"dish-{dish.id}-{uuid4().hex}{extension}"
+    destination = upload_dir / filename
+    destination.write_bytes(contents)
+
+    if dish.image_url.startswith("/assets/images/dishes/dish-"):
+        old_path = upload_dir / Path(dish.image_url).name
+        if old_path.exists():
+            old_path.unlink()
+
+    dish.image_url = f"/assets/images/dishes/{filename}"
+    db.commit()
+    db.refresh(dish)
+    return {"message": "Dish image uploaded", "dish_id": dish.id, "image_url": dish.image_url}
 
 
 @router.get("/dishes")
@@ -65,6 +112,9 @@ def list_dishes(db: Session = Depends(get_db), _: object = Depends(require_permi
                 "id": dish.id,
                 "code": dish.code,
                 "name": dish.name,
+                "description": dish.description,
+                "menu_label": dish.menu_label,
+                "image_url": dish.image_url,
                 "is_combo": dish.is_combo,
                 "has_sop": bool(dish.components if dish.is_combo else dish.recipes),
             }
@@ -112,6 +162,8 @@ def get_dish(dish_id: int, db: Session = Depends(get_db), _: object = Depends(re
         "code": dish.code,
         "name": dish.name,
         "description": dish.description,
+        "menu_label": dish.menu_label,
+        "image_url": dish.image_url,
         "is_combo": dish.is_combo,
         "ingredient_rows": ingredient_rows
     }
@@ -127,6 +179,7 @@ def create_dish(payload: DishCreateRequest, db: Session = Depends(get_db), _: ob
         code=payload.code,
         name=payload.name,
         description=payload.description,
+        menu_label=payload.menu_label.strip(),
         is_combo=payload.is_combo,
         is_active=True,
     )
@@ -182,6 +235,7 @@ def update_dish(dish_id: int, payload: DishUpdateRequest, db: Session = Depends(
     dish.code = payload.code
     dish.name = payload.name
     dish.description = payload.description
+    dish.menu_label = payload.menu_label.strip()
     dish.is_combo = payload.is_combo
 
     if dish.is_combo:

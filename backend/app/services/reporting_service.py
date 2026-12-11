@@ -1,6 +1,7 @@
 """Service layer for tracking daily summaries and weekly reports."""
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+import json
 
 from sqlalchemy.orm import Session
 
@@ -9,6 +10,8 @@ from app.models.menu import DailyMenu
 from app.models.production import ProductionBatch
 from app.models.reconciliation import ServiceReconciliation
 from app.models.yield_log import YieldEntry
+from app.services.eod_cost_service import EODCostService
+from app.models.order import Order
 
 
 class DailySummaryService:
@@ -24,6 +27,9 @@ class DailySummaryService:
             "total_cost": float(summary.total_cost or 0),
             "total_revenue": float(summary.total_revenue or 0),
             "total_raw_material": float(summary.total_raw_material or 0),
+            "service_reconciliation_status": summary.service_reconciliation_status,
+            "ready": bool(summary.ready),
+            "cost_analysis": json.loads(summary.cost_analysis or "{}"),
             "generated_at": summary.generated_at.isoformat() if summary.generated_at else None,
         }
 
@@ -39,18 +45,20 @@ class DailySummaryService:
             if reconciliation:
                 reconciliations.append(reconciliation)
 
-        # Calculate totals from reconciliations if available, otherwise from menus/batches
+        # Preserve reconciled actual quantities when available; the detailed EOD report
+        # separately prices actual chef logs or SOP estimates against dated market data.
         if reconciliations:
-            total_orders = sum(len(menu.orders) for menu in menus)
-            total_cost = sum(float(r.total_cost or 0) for r in reconciliations)
+            total_cost = sum(float(r.market_cost or 0) for r in reconciliations)
             total_raw_material = sum(float(r.total_raw_material_used or 0) for r in reconciliations)
             reconciliation_status = reconciliations[0].status if reconciliations else "pending"
         else:
-            # Allow generation even without reconciliation for idempotent testing
-            total_orders = sum(len(menu.orders) for menu in menus)
             total_cost = 0.0
             total_raw_material = 0.0
             reconciliation_status = "pending"
+        cost_analysis = EODCostService.generate(db, business_date, menus)
+        total_orders = int(cost_analysis["orders_count"])
+        total_cost = float(cost_analysis["known_ingredient_market_cost"])
+        total_revenue = float(cost_analysis["known_revenue_subtotal"])
 
         # Calculate production metrics
         planned_production = 0.0
@@ -69,15 +77,24 @@ class DailySummaryService:
                 business_date=business_date,
                 total_orders=total_orders,
                 total_cost=float(total_cost),
-                total_revenue=0.0,
+                total_revenue=total_revenue,
                 total_raw_material=float(total_raw_material),
+                cost_analysis=json.dumps(cost_analysis, sort_keys=True),
+                service_reconciliation_status=reconciliation_status,
+                ready=True,
+                status="generated",
                 generated_at=datetime.now(timezone.utc),
             )
             db.add(summary)
         else:
             existing.total_orders = total_orders
             existing.total_cost = float(total_cost)
+            existing.total_revenue = total_revenue
             existing.total_raw_material = float(total_raw_material)
+            existing.cost_analysis = json.dumps(cost_analysis, sort_keys=True)
+            existing.service_reconciliation_status = reconciliation_status
+            existing.ready = True
+            existing.status = "generated"
             existing.generated_at = datetime.now(timezone.utc)
             summary = existing
 
@@ -94,6 +111,7 @@ class DailySummaryService:
             "total_cost": float(total_cost),
             "total_revenue": float(summary.total_revenue or 0),
             "total_raw_material": float(total_raw_material),
+            "cost_analysis": cost_analysis,
             "planned_production": float(planned_production),
             "actual_production": float(actual_production),
             "yield_variance": float(planned_production - actual_production),
@@ -183,6 +201,84 @@ class WeeklyReportService:
         }
 
 
+class ForecastValidationService:
+    """Compares the daily SOP forecast with measured chef-log quantities."""
+
+    @staticmethod
+    def validate_day(db: Session, business_date: date) -> dict:
+        from app.models.ingredient import Ingredient
+        from app.models.production import ProductionBatch, StockConsumption
+        from app.models.menu import DailyMenu
+        from app.models.yield_log import YieldEntry
+
+        menus = db.query(DailyMenu).filter(DailyMenu.service_date == business_date).all()
+        menu_ids = [menu.id for menu in menus]
+        batches = db.query(ProductionBatch).filter(
+            ProductionBatch.daily_menu_id.in_(menu_ids),
+        ).all() if menu_ids else []
+        batch_ids = [batch.id for batch in batches]
+        all_rows = db.query(StockConsumption).filter(
+            StockConsumption.production_batch_id.in_(batch_ids),
+        ).all() if batch_ids else []
+        yield_batch_ids = {
+            row[0]
+            for row in db.query(YieldEntry.production_batch_id).filter(
+                YieldEntry.production_batch_id.in_(batch_ids),
+            ).all()
+        } if batch_ids else set()
+        ingredient_ids = {row.ingredient_id for row in all_rows}
+        ingredients = {
+            ingredient.id: ingredient
+            for ingredient in db.query(Ingredient).filter(Ingredient.id.in_(ingredient_ids)).all()
+        } if ingredient_ids else {}
+
+        measured = [
+            row for row in all_rows
+            if row.production_batch_id in yield_batch_ids
+            and row.usage_source == "measured"
+            and row.predicted_quantity is not None
+            and float(row.quantity_shortage or 0.0) <= 1e-9
+        ]
+        comparisons = []
+        absolute_errors = []
+        percentage_errors = []
+        for row in measured:
+            predicted = float(row.predicted_quantity)
+            actual = float(row.quantity_used or 0.0) + float(row.quantity_wasted or 0.0)
+            error = abs(actual - predicted)
+            absolute_errors.append(error)
+            if predicted:
+                percentage_errors.append(error / abs(predicted) * 100)
+            comparisons.append({
+                "ingredient_id": row.ingredient_id,
+                "ingredient_name": ingredients[row.ingredient_id].name if row.ingredient_id in ingredients else f"Ingredient {row.ingredient_id}",
+                "unit": ingredients[row.ingredient_id].unit if row.ingredient_id in ingredients else "",
+                "predicted_quantity": predicted,
+                "actual_quantity": actual,
+                "absolute_error": error,
+            })
+
+        observation_count = len(comparisons)
+        measured_batch_ids = {row.production_batch_id for row in measured}
+        return {
+            "available": bool(observation_count),
+            "business_date": business_date.isoformat(),
+            "status": "validated" if observation_count else "pending_actuals",
+            "measured_ingredient_count": observation_count,
+            "chef_log_batch_count": len(yield_batch_ids),
+            "measured_batch_count": len(measured_batch_ids),
+            "production_batch_count": len(batches),
+            "mean_absolute_error": sum(absolute_errors) / observation_count if observation_count else None,
+            "mean_absolute_percentage_error": sum(percentage_errors) / len(percentage_errors) if percentage_errors else None,
+            "comparisons": comparisons,
+            "message": (
+                "Forecast accuracy compares the saved service-lock recommendations with measured Chef Log quantities only."
+                if observation_count
+                else "Daily accuracy is pending saved forecasts and measured Chef Log entries. No actual values are generated."
+            ),
+        }
+
+
 class EODValidationService:
     """End-of-day validation checks for dashboard summary."""
 
@@ -191,22 +287,22 @@ class EODValidationService:
         """Check if a service is ready for EOD summary generation."""
         menu = db.query(DailyMenu).filter(DailyMenu.id == daily_menu_id).first()
         if not menu:
-            return {"ready": False, "reason": "Menu not found"}
+            return {"ready": False, "can_generate": False, "reason": "Menu not found"}
 
         if menu.status != "locked":
-            return {"ready": False, "reason": "Menu not locked"}
+            return {"ready": False, "can_generate": True, "reason": "Menu not locked"}
 
         reconciliation = db.query(ServiceReconciliation).filter(
             ServiceReconciliation.daily_menu_id == daily_menu_id
         ).first()
 
         if not reconciliation:
-            return {"ready": False, "reason": "Service not reconciled"}
+            return {"ready": False, "can_generate": True, "reason": "Service not reconciled"}
 
         if reconciliation.status != "reconciled":
-            return {"ready": False, "reason": "Reconciliation incomplete"}
+            return {"ready": False, "can_generate": True, "reason": "Reconciliation incomplete"}
 
-        return {"ready": True, "reason": "All validations passed"}
+        return {"ready": True, "can_generate": True, "reason": "All validations passed"}
 
     @staticmethod
     def validate_day(db: Session, business_date: date) -> dict:
@@ -219,6 +315,7 @@ class EODValidationService:
         if not menus:
             return {
                 "ready": False,
+                "can_generate": False,
                 "reason": "No menus found for date",
                 "services": [],
                 "errors": [],
@@ -271,6 +368,7 @@ class EODValidationService:
 
         return {
             "ready": all_ready,
+            "can_generate": True,
             "reason": "All services ready" if all_ready else "Some services not ready",
             "services": services,
             "errors": errors,

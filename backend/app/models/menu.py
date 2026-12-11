@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -29,6 +30,7 @@ class DailyMenuItem(Base):
     daily_menu_id: Mapped[int] = mapped_column(ForeignKey("daily_menus.id"), nullable=False, index=True)
     dish_id: Mapped[int] = mapped_column(ForeignKey("dishes.id"), nullable=False, index=True)
     display_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    unit_price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
 
     daily_menu: Mapped[DailyMenu] = relationship(back_populates="items")
     dish: Mapped["Dish"] = relationship(back_populates="menu_items")

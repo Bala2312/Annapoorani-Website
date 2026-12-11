@@ -70,6 +70,11 @@ function updateCartCount() {
   }
 }
 
+function saveCart() {
+  localStorage.setItem('annapooraniCart', JSON.stringify(cart));
+  updateCartCount();
+}
+
 function addToCart(dishId, dishName, quantity = 1) {
   const existingItem = cart.find(item => Number(item.dishId) === Number(dishId));
   if (existingItem) {
@@ -77,8 +82,7 @@ function addToCart(dishId, dishName, quantity = 1) {
   } else {
     cart.push({ dishId: Number(dishId), dishName, quantity });
   }
-  localStorage.setItem('annapooraniCart', JSON.stringify(cart));
-  updateCartCount();
+  saveCart();
   if (window.ui && window.ui.showToast) {
     window.ui.showToast(`${dishName} added to cart`, 'success');
   }
@@ -97,19 +101,22 @@ function renderMenuGrid(items = []) {
     const dishName = dish.dish_name || dish.name || 'Dish';
     const dishId = dish.dish_id || dish.id || 0;
     const presentation = FALLBACK_DISHES.find((item) => normalizeDishName(item.name) === normalizeDishName(dishName));
-    const image = presentation?.image || '/logo.jpg';
-    const description = escapeHtml(presentation?.description || 'Freshly prepared vegetarian comfort food from the Sri Annapoorani kitchen.');
-    const category = dish.category || (dishName === 'Idli' ? 'Breakfast' : 'Chef favorite');
+    const image = dish.image_url || presentation?.image || '/logo.jpg';
+    const description = escapeHtml(dish.dish_description || presentation?.description || 'Freshly prepared vegetarian comfort food from the Sri Annapoorani kitchen.');
+    const category = dish.menu_label || '';
+    const price = Number(dish.unit_price);
+    const hasPrice = Number.isFinite(price) && price > 0;
 
     return `
       <article class="food-card">
-        <img src="${image}" alt="${escapeHtml(dishName)}" />
+        <img src="${escapeHtml(image)}" alt="${escapeHtml(dishName)}" />
         <div class="food-card-body">
-          <div class="category-pill">${escapeHtml(category)}</div>
+          ${category ? `<div class="category-pill">${escapeHtml(category)}</div>` : ''}
           <h3 class="food-card-title">${escapeHtml(dishName)}</h3>
           <p class="food-card-copy">${description}</p>
           <div class="food-card-meta">
-            <button class="btn btn-primary" data-dish-id="${Number(dishId)}" data-dish-name="${escapeHtml(dishName)}" ${currentMenuLocked ? 'disabled' : ''}>${currentMenuLocked ? 'Orders closed' : 'Add to Order'}</button>
+            <strong>${hasPrice ? `₹${price.toFixed(2)} per item` : 'Price unavailable'}</strong>
+            <button class="btn btn-primary" data-dish-id="${Number(dishId)}" data-dish-name="${escapeHtml(dishName)}" ${currentMenuLocked || !hasPrice ? 'disabled' : ''}>${currentMenuLocked ? 'Orders closed' : hasPrice ? 'Add to Order' : 'Price unavailable'}</button>
           </div>
         </div>
       </article>
@@ -140,9 +147,10 @@ async function initializeMenu() {
       dish_name: item.dish_name,
       id: item.dish_id,
       status: item.status,
-      image: FALLBACK_DISHES.find((fallbackDish) => normalizeDishName(fallbackDish.name) === normalizeDishName(item.dish_name))?.image,
-      description: 'Freshly prepared vegetarian comfort food from the Sri Annapoorani kitchen.',
-      category: 'Chef favorite'
+      image_url: item.image_url,
+      dish_description: item.dish_description,
+      menu_label: item.menu_label,
+      unit_price: item.unit_price
     }));
 
     currentMenuLocked = items.some((item) => item.status === 'locked');
@@ -183,8 +191,7 @@ function setupCartIndicator() {
 }
 
 function showCartModal() {
-  const items = JSON.parse(localStorage.getItem('annapooraniCart') || '[]');
-  if (!items.length) {
+  if (!cart.length) {
     if (window.ui) window.ui.showToast('Your cart is empty.', 'info');
     return;
   }
@@ -200,17 +207,7 @@ function showCartModal() {
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
-          <div class="list-group">
-            ${items.map((item) => `
-              <div class="list-group-item d-flex justify-content-between align-items-center">
-                <div>
-                    <strong>${escapeHtml(item.dishName)}</strong>
-                  <div class="text-muted">Qty: ${item.quantity}</div>
-                </div>
-                <span class="badge bg-secondary">${item.quantity}</span>
-              </div>
-            `).join('')}
-          </div>
+          <div class="list-group" data-cart-items></div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Continue</button>
@@ -224,11 +221,64 @@ function showCartModal() {
   const bootstrapModal = new bootstrap.Modal(modal);
   bootstrapModal.show();
 
+  const cartItems = modal.querySelector('[data-cart-items]');
   const checkoutButton = modal.querySelector('#checkoutCartButton');
+  const renderCartItems = () => {
+    if (!cart.length) {
+      cartItems.innerHTML = '<div class="list-group-item text-muted">Your cart is empty. Continue shopping to add dishes.</div>';
+      checkoutButton.disabled = true;
+      return;
+    }
+
+    cartItems.innerHTML = cart.map((item) => `
+      <div class="list-group-item d-flex justify-content-between align-items-center gap-3">
+        <div class="flex-grow-1">
+          <strong>${escapeHtml(item.dishName)}</strong>
+          <div class="text-muted">Quantity: ${Number(item.quantity) || 0}</div>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-cart-action="decrease" data-dish-id="${Number(item.dishId)}" aria-label="Decrease ${escapeHtml(item.dishName)} quantity">&minus;</button>
+          <span class="badge bg-secondary">${Number(item.quantity) || 0}</span>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-cart-action="increase" data-dish-id="${Number(item.dishId)}" aria-label="Increase ${escapeHtml(item.dishName)} quantity">+</button>
+          <button type="button" class="btn btn-outline-danger btn-sm" data-cart-action="remove" data-dish-id="${Number(item.dishId)}">Remove</button>
+        </div>
+      </div>
+    `).join('');
+    checkoutButton.disabled = false;
+  };
+
+  renderCartItems();
+  cartItems.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-cart-action]');
+    if (!button) return;
+
+    const dishId = Number(button.dataset.dishId);
+    const itemIndex = cart.findIndex((item) => Number(item.dishId) === dishId);
+    if (itemIndex === -1) return;
+
+    if (button.dataset.cartAction === 'remove') {
+      cart.splice(itemIndex, 1);
+    } else if (button.dataset.cartAction === 'increase') {
+      cart[itemIndex].quantity = Number(cart[itemIndex].quantity) + 1;
+    } else if (button.dataset.cartAction === 'decrease') {
+      cart[itemIndex].quantity = Number(cart[itemIndex].quantity) - 1;
+      if (cart[itemIndex].quantity <= 0) cart.splice(itemIndex, 1);
+    }
+
+    saveCart();
+    renderCartItems();
+  });
+
   checkoutButton.addEventListener('click', () => {
+    if (!cart.length) return;
     bootstrapModal.hide();
     window.location.href = '/checkout.html';
   });
+
+  modal.addEventListener('hidden.bs.modal', () => {
+    bootstrapModal.dispose();
+    modal.remove();
+  }, { once: true });
 }
 
 document.addEventListener('DOMContentLoaded', async () => {

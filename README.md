@@ -1,19 +1,27 @@
-# Cloud Kitchen Inventory & AI Management System
+﻿# Cloud Kitchen Inventory & AI Management System
 
 ## Status overview
 
 Implemented:
 - Menu, SOP, guest orders, production batches, stock allocation, measured usage/returns/waste/shortage, reconciliation, reports, audit logging, and AI observations
+- Customer-facing SOP dish descriptions/labels, per-dish menu prices, checkout subtotal and fixed 18% GST
+- Dated Tamil Nadu mandi prices from Dharun/AGMARKNET, persisted snapshots, explicit ₹/quintal-to-₹/kg conversion, cached fallback, and source/reporting-date display
+- EOD ingredient costing from measured Chef Log quantities where available and SOP/order estimates otherwise, with unavailable prices left unpriced and a rough GST-exclusive profit/loss estimate
+- Persisted service-lock forecast recommendations and daily comparison against measured Chef Log results
 - Startup guards that permit destructive reset only for explicitly opted-in test SQLite, with no automatic demo-data seeding
-- Separate liveness and database-readiness endpoints
-- Server-configured operational settings, role permissions, and public-order/login/OTP rate limits
-- SQLite test suite and a guarded SQLite backup/restore test utility
+- HttpOnly cookie sessions, signed double-submit CSRF protection, bearer-token API compatibility, and retained RBAC checks
+- Content Security Policy, secure response headers, frontend output escaping, and a tracked favicon
+- Separate liveness and database-readiness endpoints, including production Alembic revision and Redis checks
+- Configurable public-order/login/OTP rate limits with an atomic Redis sliding-window backend for deployable environments
+- SQLite/PostgreSQL backup tooling, 24-hour retention, guarded disposable restore utilities, and Windows Task Scheduler registration scripts
+- Vendor-neutral error monitoring with safe logging fallback and an optional HTTPS webhook adapter
 
 Not production-ready:
-- Public ordering stays disabled in staging/production. Dish prices, taxes, delivery fees, order confirmation and payment workflows are not implemented/configured.
-- The public-order and authentication limits are in-memory and per-process; production still needs a distributed edge limit.
-- Database backups can be run with the provided command, but scheduling, alerting, and production restore rehearsal depend on the chosen host and a disposable PostgreSQL environment.
-- External market-price, SMS, monitoring, payment, and customer-contact integrations are not connected.
+- Public ordering stays disabled in staging/production. Delivery fees, payment processing, order confirmation, cancellation/refund policies, and production checkout workflows still require owner decisions and implementation.
+- Deployable environments require an owner-provisioned TLS Redis URL (`rediss://`); Redis outages fail rate-limited requests closed and cause readiness to fail.
+- Windows backup and mandi refresh tasks are installed locally; the backup uses `%LOCALAPPDATA%\AnnapooraniBackups` with 24-hour retention. PostgreSQL restore rehearsal still requires an accessible disposable database.
+- External webhook delivery requires an owner-provisioned HTTPS endpoint/token. SMS, payment, and customer-contact integrations remain unconfigured.
+- Existing inline styles require `style-src 'unsafe-inline'`; inline scripts and event-handler attributes are prohibited by the CSP.
 
 ## Stack
 
@@ -25,14 +33,14 @@ Not production-ready:
 
 ## Project structure
 
-- `backend/app` — FastAPI routes, services, DB models, and ML utilities
-- `backend/tests` — backend regression tests
-- `frontend` — static HTML/CSS/JS screens
-- `scripts` — seeding and utility scripts
+- `backend/app` â€” FastAPI routes, services, DB models, and ML utilities
+- `backend/tests` â€” backend regression tests
+- `frontend` â€” static HTML/CSS/JS screens
+- `scripts` â€” seeding and utility scripts
 
 ## Environment variables
 
-Use `.env.example` as a safe local-development template. It contains no production credentials. Deployable environments require PostgreSQL, a unique secret of at least 32 characters, explicit CORS origins, and owner-approved business configuration. `APP_ENV` and `DEPLOYMENT_ENV` must match in staging and production. Test mode requires an explicit SQLite URL ending in `*_test.db` or `*_test.sqlite3`, plus `ALLOW_TEST_DATABASE_RESET=true`.
+Use `.env.example` as a safe local-development template. It contains no production credentials. Deployable environments require PostgreSQL, a unique secret of at least 32 characters, explicit CORS/CSP origins, and owner-approved business configuration. `APP_ENV` and `DEPLOYMENT_ENV` must match in staging and production. Set `RATE_LIMIT_BACKEND=redis` and an owner-provisioned TLS `REDIS_URL=rediss://...`; never use a development memory backend in a deployable environment. Test mode requires an explicit SQLite URL ending in `*_test.db` or `*_test.sqlite3`, plus `ALLOW_TEST_DATABASE_RESET=true`. Test mode cannot run with a staging/production deployment setting.
 
 ## Run locally
 
@@ -48,21 +56,22 @@ For PostgreSQL development or deployment, set `DATABASE_URL` to the selected Pos
 
 `py -m alembic -c backend\alembic.ini upgrade head`
 
-Migrations were checked by generating PostgreSQL SQL offline; no external or production database was accessed.
+PostgreSQL migration SQL generation passed. The pricing/market migration was applied to the configured local PostgreSQL database after a verified backup; no remote or production database was accessed.
 
 ### Local ordering and admin access
 
 - Local development creates the bootstrap admin on the first login: username `admin`, password `admin123`.
 - These are development-only defaults. Set `DEFAULT_ADMIN_USERNAME` and a strong `DEFAULT_ADMIN_PASSWORD` in `.env` before sharing the development server. Production and staging do not create a default admin; provision an administrator separately.
 - Sign in at `/pages/login.html`, then define an inventory-backed SOP for each dish in the SOP page.
-- In Orders, select dishes with SOPs and choose **Open service**. Customers can add items and place guest orders from the public Menu and Checkout pages without creating a staff account.
+- In Orders, select dishes with SOPs, set each customer price, and choose **Open service**. Customers can add items and place guest orders from the public Menu and Checkout pages without creating a staff account.
 - Choose **Lock Service** to stop new orders. The admin Orders page then shows the SOP-based ingredient pull list, current available stock, recommended use, shortages, and whether predictions use historical/trained ML corrections or the deterministic SOP baseline.
-- Local development checkout creates an unconfirmed, uncharged order request. It does not collect payment or imply a final price. Production/staging order submission is disabled.
+- Local development checkout shows the configured menu price plus 18% GST and creates an unconfirmed, uncharged order request. It does not collect payment or imply order confirmation. Production/staging order submission is disabled.
 
 ### Health checks
 
 - `GET /health/live` reports whether the API process is responsive.
-- `GET /health/ready` and `GET /api/health/ready` check database connectivity and return HTTP 503 when it is unavailable.
+- `GET /health/ready` and `GET /api/health/ready` report database connectivity, current/head Alembic revisions, and rate-limit backend status. Deployable environments return HTTP 503 when the database, schema revision, or Redis is unavailable/out of date.
+- Production migrations remain an explicit deployment step: `py -m alembic -c backend\alembic.ini upgrade head`. The application never runs migrations automatically at startup.
 
 ### Database backup
 
@@ -73,7 +82,25 @@ $env:PYTHONPATH = "$PWD\backend"
 py -m app.ops.database_backup --output-dir "$env:LOCALAPPDATA\AnnapooraniBackups"
 ```
 
-PostgreSQL backups use `pg_dump` and require that executable on `PATH`. The restore command in the utility is deliberately limited to test-mode SQLite targets inside the operating system temporary directory. A production PostgreSQL restore must be rehearsed against a disposable PostgreSQL database before a host-specific restore runbook is approved.
+Install the approved daily Windows tasks (backup at 02:00 local time, mandi refresh at `MANDI_REFRESH_TIME`, default 11:00) from the project root:
+
+```powershell
+.\backend\scripts\register_operational_tasks.ps1
+```
+
+The backup task writes to `%LOCALAPPDATA%\AnnapooraniBackups` and removes recognized archives older than 24 hours. PostgreSQL backups use `pg_dump` and require that executable on `PATH`. To run either job manually, use `backend\scripts\run_database_backup.ps1` or `backend\scripts\run_mandi_refresh.ps1`.
+
+SQLite restore is limited to a new test-mode file under the OS temporary directory. PostgreSQL restore is limited to a new loopback database named `annapoorani_restore_test_<suffix>`, `APP_ENV=test`, and explicit `ALLOW_DISPOSABLE_POSTGRES_RESTORE=true`. A backup was restored and verified in a disposable local PostgreSQL database, which was then removed. Never point either restore tool at production.
+
+### Market prices, EOD costing, and forecast validation
+
+The Reports page shows only provider-reported Tamil Nadu wholesale prices with reporting dates and ₹/kg conversion. A daily Task Scheduler job refreshes all commodities from Dharun Mandi (AGMARKNET/data.gov.in); successful snapshots remain in the configured database when the provider is unavailable. Admins can request an on-demand refresh. Configure `MANDI_API_BASE_URL` and `MANDI_REFRESH_TIME` in `.env` to replace the provider or schedule time. An optional direct data.gov.in fallback is available with its owner-provided `DATA_GOV_IN_API_KEY` and `DATA_GOV_IN_RESOURCE_ID`; if all sources fail, stored prices are retained. For Supabase Postgres, set `DATABASE_URL` to the Supabase connection string and apply Alembic migrations before starting the app.
+
+Generate EOD from the Dashboard for its displayed service date. Costs use measured Chef Log values when recorded and SOP-based order estimates where actuals are missing. Missing market or menu prices remain unavailable; the rough result excludes GST and is explicitly not full profit because gas, labour, packaging, rent, delivery, and other overheads are excluded. Forecast validation compares the saved service-lock recommendations with measured Chef Log actuals; no actuals or prices are fabricated.
+
+### Sessions, security, and monitoring
+
+The first-party frontend authenticates with an HttpOnly, SameSite=Lax session cookie and a signed CSRF token for unsafe requests. The session cookie is Secure in staging/production; legacy bearer authentication remains available for API clients. Login/session responses are marked `Cache-Control: no-store`. The CSP disallows inline scripts and script event-handler attributes. Set `MONITORING_WEBHOOK_URL` (HTTPS) and optionally `MONITORING_WEBHOOK_TOKEN` in `.env` to send sanitized server-error and scheduled-job failure notifications to an owner-selected webhook. Without it, monitoring falls back to application logs.
 
 ## API overview
 
@@ -90,6 +117,10 @@ PostgreSQL backups use `pg_dump` and require that executable on `PATH`. The rest
 - `GET /api/chef-log/pending`
 - `POST /api/chef-log/submit`
 - `GET /api/reports/eod`
+- `POST /api/reports/eod/{report_date}`
+- `GET /api/reports/market-prices`
+- `POST /api/reports/market-prices/refresh`
+- `GET /api/reports/forecast-validation`
 - `GET /api/reports/weekly`
 - `GET /api/reports/forecast`
 - `GET /api/reports/purchase-recommendations`
@@ -114,11 +145,18 @@ The project uses a deterministic SOP/BOM baseline and a simple learning layer on
 - Production database should be PostgreSQL.
 - Test execution is intentionally isolated to SQLite for speed and reliability.
 - The frontend is a static Bootstrap app with real backend calls; it is not a React/Next application.
+- Daily backup and mandi refresh tasks are installed locally; external webhook delivery still requires owner credentials and an endpoint.
 
 ## Validation
 
 Run:
 
-`$env:APP_ENV='test'; py -m pytest backend/tests -q`
+```powershell
+$env:APP_ENV='test'
+$env:DEPLOYMENT_ENV='test'
+$env:DATABASE_URL='sqlite:///./validation_test.db'
+$env:ALLOW_TEST_DATABASE_RESET='true'
+py -m pytest backend/tests -q
+```
 
-The current codebase reports a green backend regression suite.
+The authoritative latest test count and outstanding launch gates are recorded in [LAUNCH_READINESS.md](./LAUNCH_READINESS.md).

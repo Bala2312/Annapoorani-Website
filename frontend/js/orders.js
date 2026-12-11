@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let activeMenu = null;
   let allDishes = [];
   let selectedMenuDishIds = new Set();
+  let menuPriceValues = new Map();
   let loadedMenuId = null;
   let draftOrder = null; // Stores items before creating order
   let lastLoadedOrders = []; // Cache of last loaded backend orders
@@ -35,14 +36,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   function renderMenuDishOptions(locked = false) {
     menuDishListEl.innerHTML = allDishes.length ? allDishes.map((dish) => `
       <div class="col-md-6">
-        <label class="form-check border rounded p-3 w-100">
-          <input class="form-check-input menu-dish-option me-2" type="checkbox" value="${dish.id}" ${selectedMenuDishIds.has(Number(dish.id)) ? 'checked' : ''} ${locked || !dish.has_sop ? 'disabled' : ''}>
-          <span class="form-check-label">${escapeHtml(dish.name)} <small class="text-muted">${escapeHtml(dish.code)}${dish.is_combo ? ' · Combo' : ''}${dish.has_sop ? '' : ' · Add SOP first'}</small></span>
-        </label>
+        <div class="border rounded p-3 h-100">
+          <label class="form-check w-100">
+            <input class="form-check-input menu-dish-option me-2" type="checkbox" value="${Number(dish.id)}" ${selectedMenuDishIds.has(Number(dish.id)) ? 'checked' : ''} ${locked || !dish.has_sop ? 'disabled' : ''}>
+            <span class="form-check-label">${escapeHtml(dish.name)} <small class="text-muted">${escapeHtml(dish.code)}${dish.is_combo ? ' · Combo' : ''}${dish.has_sop ? '' : ' · Add SOP first'}</small></span>
+          </label>
+          <label class="form-label small mt-2 mb-1" for="menuPrice${Number(dish.id)}">Price per item (₹, before GST)</label>
+          <input id="menuPrice${Number(dish.id)}" class="form-control form-control-sm menu-price-input" type="number" min="0.01" step="0.01" data-dish-id="${Number(dish.id)}" value="${escapeHtml(menuPriceValues.get(Number(dish.id)) || '')}" ${locked ? 'disabled' : ''}>
+        </div>
       </div>
     `).join('') : '<p class="text-muted mb-0">Create dishes and SOPs before opening a service.</p>';
     openServiceBtn.disabled = locked || !Array.from(selectedMenuDishIds)
-      .some((id) => allDishes.some((dish) => dish.id === id && dish.has_sop));
+      .some((id) => allDishes.some((dish) => Number(dish.id) === id && dish.has_sop));
   }
 
   async function loadDishes() {
@@ -60,9 +65,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   function populateOrderDishSelect() {
     const activeDishIds = new Set((activeMenu?.menu || []).map((item) => Number(item.dish_id)));
     const availableDishes = allDishes.filter((dish) => activeDishIds.has(Number(dish.id)));
-    dishSelect.innerHTML = availableDishes.map((dish) =>
-      `<option value="${dish.id}">${escapeHtml(dish.name)} (${escapeHtml(dish.code)})</option>`
-    ).join('');
+    dishSelect.innerHTML = availableDishes.map((dish) => {
+      const menuItem = activeMenu.menu.find((item) => Number(item.dish_id) === Number(dish.id));
+      const price = menuItem && menuItem.unit_price != null ? ` · ₹${Number(menuItem.unit_price).toFixed(2)}` : ' · Price not set';
+      return `<option value="${Number(dish.id)}">${escapeHtml(dish.name)} (${escapeHtml(dish.code)}${price})</option>`;
+    }).join('');
     if (!availableDishes.length) {
       dishSelect.innerHTML = '<option value="">Open a menu first</option>';
     }
@@ -108,11 +115,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       const menus = menuData.menu || [];
       const nextMenu = menus.length ? {
         ...menus[0],
-        menu: menus.map((item) => ({ dish_id: item.dish_id, dish_name: item.dish_name, status: item.status })),
+        menu: menus.map((item) => ({
+          dish_id: item.dish_id,
+          dish_name: item.dish_name,
+          unit_price: item.unit_price,
+          status: item.status,
+        })),
       } : null;
 
       if ((nextMenu?.menu_id ?? null) !== loadedMenuId) {
         selectedMenuDishIds = new Set((nextMenu?.menu || []).map((item) => Number(item.dish_id)));
+        menuPriceValues = new Map((nextMenu?.menu || []).map((item) => [
+          Number(item.dish_id),
+          item.unit_price == null ? '' : String(item.unit_price),
+        ]));
         loadedMenuId = nextMenu?.menu_id ?? null;
       }
       activeMenu = nextMenu;
@@ -164,8 +180,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             <div><strong>Customer:</strong> ${escapeHtml(order.customer_name || 'Guest')}</div>
             ${order.customer_phone ? `<div class="small text-muted">${escapeHtml(order.customer_phone)}</div>` : ''}
             <div class="text-muted">${(order.items || []).map((item) =>
-              `${item.quantity}x ${escapeHtml(item.dish_name || `Dish ${item.dish_id}`)}`
+              `${item.quantity}x ${escapeHtml(item.dish_name || `Dish ${item.dish_id}`)}${item.unit_price == null ? '' : ` · ₹${Number(item.unit_price).toFixed(2)} each`}`
             ).join(', ') || 'No items'}</div>
+            ${order.total_amount == null ? '' : `<div class="small"><strong>Order total (incl. GST): ₹${Number(order.total_amount).toFixed(2)}</strong></div>`}
             <small class="text-muted">Status: ${escapeHtml(order.status)}</small>
           </div>
           <span class="badge bg-secondary">${escapeHtml(order.status)}</span>
@@ -288,10 +305,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         return `
           <li class="list-group-item d-flex justify-content-between align-items-center border-0">
             <div>
-              <div><strong>Customer:</strong> ${order.customer_name || 'Guest'}</div>
+              <div><strong>Customer:</strong> ${escapeHtml(order.customer_name || 'Guest')}</div>
               <div class="text-muted">
                 ${order.items?.map(item =>
-                  `${item.quantity}x Dish ID:${item.dish_id}`
+                  `${Number(item.quantity)}x Dish ID:${Number(item.dish_id)}`
                 ).join(', ') || 'N/A'}
               </div>
               <small class="text-muted">Status: Draft | Just now</small>
@@ -305,15 +322,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       return `
         <li class="list-group-item d-flex justify-content-between align-items-center">
           <div>
-            <div><strong>Customer:</strong> ${order.customer_name || 'Guest'}</div>
+            <div><strong>Customer:</strong> ${escapeHtml(order.customer_name || 'Guest')}</div>
             <div class="text-muted">
               ${order.items?.map(item =>
-                `${item.quantity}x Dish ID:${item.dish_id}`
+                `${Number(item.quantity)}x Dish ID:${Number(item.dish_id)}`
               ).join(', ') || 'N/A'}
               </div>
-              <small class="text-muted">Status: ${order.status} | ${new Date(order.placed_at).toLocaleString()}</small>
+              <small class="text-muted">Status: ${escapeHtml(order.status)} | ${escapeHtml(new Date(order.placed_at).toLocaleString())}</small>
             </div>
-            <span class="badge bg-secondary">${order.status}</span>
+            <span class="badge bg-secondary">${escapeHtml(order.status)}</span>
           </li>
         `;
       }).join('');
@@ -386,11 +403,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       window.ui.showToast('Select at least one dish to open the service.', 'warning');
       return;
     }
+    const menuItems = dishIds.map((dishId) => {
+      const priceInput = menuDishListEl.querySelector(`.menu-price-input[data-dish-id="${dishId}"]`);
+      return { dish_id: dishId, unit_price: Number(priceInput?.value) };
+    });
+    if (menuItems.some((item) => !Number.isFinite(item.unit_price) || item.unit_price <= 0)) {
+      window.ui.showToast('Enter a price greater than ₹0 for every selected dish.', 'warning');
+      return;
+    }
     openServiceBtn.disabled = true;
     try {
       await window.api.apiRequest('/menu/open', {
         method: 'POST',
-        body: JSON.stringify({ dish_ids: dishIds, meal_service: 'lunch' })
+        body: JSON.stringify({ menu_items: menuItems, meal_service: 'lunch' })
       });
       window.ui.showToast('Service is open for customer orders.', 'success');
       loadedMenuId = null;
@@ -441,6 +466,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       selectedMenuDishIds.delete(dishId);
     }
     openServiceBtn.disabled = activeMenu?.status === 'locked' || !menuDishListEl.querySelector('.menu-dish-option:checked');
+  });
+  menuDishListEl.addEventListener('input', (event) => {
+    if (!event.target.classList.contains('menu-price-input')) return;
+    menuPriceValues.set(Number(event.target.dataset.dishId), event.target.value);
   });
 
   // Initial load

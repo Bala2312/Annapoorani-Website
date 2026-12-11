@@ -17,8 +17,50 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function renderEmptyState(message) {
     if (toUseBody) {
-      toUseBody.innerHTML = `<tr><td colspan="6"><div class="empty-state small">${message}</div></td></tr>`;
+      toUseBody.innerHTML = `<tr><td colspan="6"><div class="empty-state small">${window.ui.escapeHtml(message)}</div></td></tr>`;
     }
+  }
+
+  function renderEodCostSummary(report) {
+    const root = document.querySelector('#eodCostSummary');
+    const body = document.querySelector('#eodCostSummaryBody');
+    if (!root || !body) return;
+    const analysis = report.cost_analysis || {};
+    const money = (value) => value == null ? 'Unavailable' : `₹${Number(value).toFixed(2)}`;
+    const costMessage = analysis.market_cost_complete
+      ? 'All reported ingredient costs were matched to real market prices.'
+      : `Market cost is partial. Missing: ${(analysis.missing_market_price_ingredients || []).map(window.ui.escapeHtml).join(', ') || 'price data'}.`;
+    const profitMessage = analysis.rough_profit_or_loss_excluding_gst == null
+      ? 'Rough profit/loss is unavailable until every order and ingredient has a real price.'
+      : `${window.ui.escapeHtml(analysis.profit_label)}: ${money(analysis.rough_profit_or_loss_excluding_gst)}`;
+
+    body.innerHTML = `
+      <div class="row g-3 mb-3">
+        <div class="col-md-3"><strong>Orders</strong><div>${Number(analysis.orders_count || 0)}</div></div>
+        <div class="col-md-3"><strong>Revenue before GST</strong><div>${money(analysis.revenue_subtotal_excluding_gst)}</div></div>
+        <div class="col-md-3"><strong>GST (18%)</strong><div>${money(analysis.gst_amount)}</div></div>
+        <div class="col-md-3"><strong>Ingredient market cost</strong><div>${money(analysis.ingredient_market_cost)}</div></div>
+      </div>
+      <p class="mb-2"><strong>${profitMessage}</strong></p>
+      <p class="small text-muted">${costMessage} Price reporting dates: ${window.ui.escapeHtml((analysis.price_reporting_dates || []).join(', ') || 'none')}.</p>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <thead><tr><th>Ingredient</th><th>Used + waste</th><th>₹/kg</th><th>Markets</th><th>Cost</th><th>Source</th></tr></thead>
+          <tbody>${(analysis.ingredients || []).map((item) => `
+            <tr>
+              <td>${window.ui.escapeHtml(item.ingredient_name)}</td>
+              <td>${Number(item.quantity_costed || 0).toFixed(3)} ${window.ui.escapeHtml(item.unit || '')}</td>
+              <td>${item.price_per_kg == null ? '—' : money(item.price_per_kg)}</td>
+              <td>${Number(item.market_count || 0)}</td>
+              <td>${money(item.ingredient_cost)}</td>
+              <td>${window.ui.escapeHtml(item.usage_source || '')}</td>
+            </tr>
+          `).join('') || '<tr><td colspan="6">No ingredient usage was available.</td></tr>'}</tbody>
+        </table>
+      </div>
+      <p class="small mb-0">${window.ui.escapeHtml(analysis.overhead_excluded_note || '')}</p>
+    `;
+    root.classList.remove('d-none');
   }
 
   renderLoadingState();
@@ -61,13 +103,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         const statusTextLabel = shortage > 0 ? 'Shortage' : 'Ready';
         const predictionStatus = row.prediction_status || 'unavailable';
         const predictionSource = row.prediction_source || 'none';
+        const predictionClass = predictionStatus === 'ok' ? 'success' : 'warning';
         const hasPrediction = predictionStatus !== 'unavailable' && predicted !== theoretical;
 
         return `
           <tr>
-            <td>${row.ingredient_name}</td>
+            <td>${window.ui.escapeHtml(row.ingredient_name)}</td>
             <td>${theoretical.toFixed(2)}${hasPrediction ? ` <small class="text-muted">(SOP)</small>` : ''}</td>
-            <td>${predicted.toFixed(2)}${hasPrediction ? ` <small class="text-${predictionStatus === 'ok' ? 'success' : 'warning'}">(${predictionSource})</small>` : ''}</td>
+            <td>${predicted.toFixed(2)}${hasPrediction ? ` <small class="text-${predictionClass}">(${window.ui.escapeHtml(predictionSource)})</small>` : ''}</td>
             <td>${available.toFixed(2)}</td>
             <td>${shortage > 0 ? shortage.toFixed(2) : '0.00'}${predictedShortage > shortage ? ` <small class="text-warning">(pred: ${predictedShortage.toFixed(2)})</small>` : ''}</td>
             <td><span class="status-badge ${statusClass}">${statusTextLabel}</span></td>
@@ -113,17 +156,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (eodButton) {
-      eodButton.disabled = !eod.ready;
-      eodButton.title = eod.ready ? 'Generate end-of-day summary' : 'Summary is unavailable until the day is reconciled';
+      const reportDate = summary.service_date;
+      const canGenerateEod = Boolean((eod.can_generate || eod.ready) && reportDate);
+      eodButton.disabled = !canGenerateEod;
+      eodButton.title = canGenerateEod
+        ? `Generate the ${reportDate} summary using measured Chef Log data where available and SOP estimates otherwise`
+        : 'Open a service before generating the daily summary';
       eodButton.onclick = async () => {
-        if (!eod.ready) return;
+        if (!canGenerateEod) return;
         eodButton.disabled = true;
         try {
-          await window.api.apiRequest(`/reports/eod/${new Date().toISOString().slice(0, 10)}`, { method: 'POST' });
+          const report = await window.api.apiRequest(`/reports/eod/${encodeURIComponent(reportDate)}`, { method: 'POST' });
+          renderEodCostSummary(report);
           window.ui.showToast('End-of-day summary generated.', 'success');
         } catch (error) {
           window.ui.showToast(window.ui.sanitizeUserError(error), 'error');
-          eodButton.disabled = false;
+          eodButton.disabled = !canGenerateEod;
         }
       };
     }
@@ -135,7 +183,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const friendlyError = window.ui.sanitizeUserError(error, 'No service data is available yet. Set a daily menu and lock a service first.');
     renderEmptyState(friendlyError);
     if (statusAlert) {
-      statusAlert.innerHTML = `<div class="alert alert-warning mb-0">${friendlyError}</div>`;
+      statusAlert.innerHTML = `<div class="alert alert-warning mb-0">${window.ui.escapeHtml(friendlyError)}</div>`;
     }
     window.ui.showToast(friendlyError, 'warning');
   }

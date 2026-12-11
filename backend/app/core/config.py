@@ -1,6 +1,8 @@
 import json
 import os
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
@@ -85,13 +87,43 @@ BUSINESS_EMAIL = os.getenv("BUSINESS_EMAIL", "").strip()
 ORDER_CONFIRMATION_MODE = os.getenv("ORDER_CONFIRMATION_MODE", "unconfigured").strip().lower()
 PAYMENT_MODE = os.getenv("PAYMENT_MODE", "unconfigured").strip().lower()
 MARKET_PRICE_SOURCE = os.getenv("MARKET_PRICE_SOURCE", "").strip()
+MANDI_API_BASE_URL = os.getenv("MANDI_API_BASE_URL", "https://api.dharun.dev/v1/mandi").strip().rstrip("/")
+MANDI_REFRESH_TIME = os.getenv("MANDI_REFRESH_TIME", "11:00").strip()
+DATA_GOV_IN_API_KEY = os.getenv("DATA_GOV_IN_API_KEY", "").strip()
+DATA_GOV_IN_RESOURCE_ID = os.getenv("DATA_GOV_IN_RESOURCE_ID", "").strip()
+if bool(DATA_GOV_IN_API_KEY) != bool(DATA_GOV_IN_RESOURCE_ID):
+    raise RuntimeError("Configure both DATA_GOV_IN_API_KEY and DATA_GOV_IN_RESOURCE_ID to enable the government fallback.")
+if DATA_GOV_IN_RESOURCE_ID and not re.fullmatch(r"[A-Za-z0-9_-]+", DATA_GOV_IN_RESOURCE_ID):
+    raise RuntimeError("DATA_GOV_IN_RESOURCE_ID contains unsupported characters.")
+if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", MANDI_REFRESH_TIME):
+    raise RuntimeError("MANDI_REFRESH_TIME must use 24-hour HH:MM format.")
 BUSINESS_CURRENCY = os.getenv("BUSINESS_CURRENCY", "").strip().upper()
 MONITORING_DSN = os.getenv("MONITORING_DSN", "").strip()
+MONITORING_WEBHOOK_URL = os.getenv("MONITORING_WEBHOOK_URL", "").strip()
+MONITORING_WEBHOOK_TOKEN = os.getenv("MONITORING_WEBHOOK_TOKEN", "").strip()
+if MONITORING_WEBHOOK_URL:
+    monitoring_webhook = urlsplit(MONITORING_WEBHOOK_URL)
+    if (
+        monitoring_webhook.scheme != "https"
+        or not monitoring_webhook.hostname
+        or monitoring_webhook.username
+        or monitoring_webhook.password
+        or monitoring_webhook.fragment
+    ):
+        raise RuntimeError("MONITORING_WEBHOOK_URL must be an HTTPS URL without embedded credentials or fragments.")
 EXPENSE_CATEGORIES = [
     category.strip()
     for category in os.getenv("EXPENSE_CATEGORIES", "").split(",")
     if category.strip()
 ]
+DATABASE_BACKUP_DIR = os.getenv("DATABASE_BACKUP_DIR", "").strip()
+_backup_retention = os.getenv("DATABASE_BACKUP_RETENTION_DAYS", "").strip()
+try:
+    DATABASE_BACKUP_RETENTION_DAYS = int(_backup_retention) if _backup_retention else None
+except ValueError as exc:
+    raise RuntimeError("DATABASE_BACKUP_RETENTION_DAYS must be a positive integer.") from exc
+if DATABASE_BACKUP_RETENTION_DAYS is not None and DATABASE_BACKUP_RETENTION_DAYS < 1:
+    raise RuntimeError("DATABASE_BACKUP_RETENTION_DAYS must be a positive integer.")
 
 try:
     ZoneInfo(BUSINESS_TIMEZONE)

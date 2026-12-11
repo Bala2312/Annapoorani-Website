@@ -11,6 +11,8 @@ class Dish(Base):
     code: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False, unique=True, index=True)
     description: Mapped[str] = mapped_column(String(255), default="")
+    menu_label: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    image_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     is_combo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 

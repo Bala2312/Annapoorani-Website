@@ -158,7 +158,11 @@ class AIService:
             .all()
         )
         for consumption in measured_consumption:
-            prediction = float(consumption.quantity_required or 0.0)
+            prediction = float(
+                consumption.predicted_quantity
+                if consumption.predicted_quantity is not None
+                else consumption.quantity_required or 0.0
+            )
             actual = float(consumption.quantity_used or 0.0) + float(consumption.quantity_wasted or 0.0)
             if prediction <= 0:
                 continue

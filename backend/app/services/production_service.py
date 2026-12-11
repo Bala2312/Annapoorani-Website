@@ -366,7 +366,17 @@ class ProductionService:
                 int(row["ingredient_id"]): float(row["allocated"])
                 for row in allocations["allocations"]
             }
-            ProductionService.build_stock_consumptions_for_service(db, daily_menu_id, allocated_by_ingredient)
+            prediction_result = ProductionService.predict_ingredient_requirements(db, daily_menu_id)
+            predicted_by_ingredient = {
+                int(row["ingredient_id"]): float(row["predicted_quantity"])
+                for row in prediction_result.get("predictions", [])
+            }
+            ProductionService.build_stock_consumptions_for_service(
+                db,
+                daily_menu_id,
+                allocated_by_ingredient,
+                predicted_by_ingredient,
+            )
             for batch_payload in batches:
                 batch = db.query(ProductionBatch).filter(ProductionBatch.id == batch_payload["batch_id"]).first()
                 if batch and batch.status == "planned":
@@ -384,7 +394,13 @@ class ProductionService:
         }
 
     @staticmethod
-    def build_stock_consumptions_for_service(db: Session, daily_menu_id: int, allocated_by_ingredient: dict[int, float]):
+    def build_stock_consumptions_for_service(
+        db: Session,
+        daily_menu_id: int,
+        allocated_by_ingredient: dict[int, float],
+        predicted_by_ingredient: dict[int, float] | None = None,
+    ):
+        predicted_by_ingredient = predicted_by_ingredient or {}
         batches = (
             db.query(ProductionBatch)
             .filter(ProductionBatch.daily_menu_id == daily_menu_id)
@@ -419,11 +435,18 @@ class ProductionService:
                 total_required = required_totals[ingredient_id]
                 service_allocated = float(allocated_by_ingredient.get(ingredient_id, 0.0))
                 allocated = service_allocated * required / total_required if total_required > 0 else 0.0
+                service_prediction = predicted_by_ingredient.get(ingredient_id)
+                batch_prediction = (
+                    service_prediction * required / total_required
+                    if service_prediction is not None and total_required > 0
+                    else None
+                )
                 db.add(
                     StockConsumption(
                         production_batch_id=batch.id,
                         ingredient_id=ingredient_id,
                         quantity_required=required,
+                        predicted_quantity=batch_prediction,
                         quantity_allocated=allocated,
                         quantity_used=0.0,
                         quantity_returned=0.0,
