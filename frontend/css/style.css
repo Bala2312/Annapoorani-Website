@@ -1177,7 +1177,8 @@ textarea {
 
 .form-check-input {
   width: 1.125rem; /* 18px */
-  height: 1.125rem; /* 18px */
+  height: 0.5625rem; /* 9px */
+  min-height: 0.5625rem; /* 9px */
   border: 1px solid rgba(23,63,52,0.34);
   border-radius: 2px;
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, transform 0.1s ease;
@@ -1236,7 +1237,6 @@ textarea {
   width: 18px !important;
   height: 9px !important;
   min-height: 9px !important;
-  transform: scaleY(0.5) !important;
   transform-origin: left center;
 }
 
