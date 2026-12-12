@@ -132,7 +132,7 @@ Checkout behavior:
 - Prices and menu availability are checked again before submission.
 - Price changes require the customer to review the updated total.
 - Menu closure prevents submission.
-- Public ordering disabled in configuration prevents submission.
+- The same effective public-ordering gate is used by checkout settings and order submission; deployable environments require deployment opt-in, admin opt-in, and manual payment/order-confirmation modes.
 - Successful submission clears the cart and checkout details.
 - Successful submission returns an order ID.
 - It explicitly does not claim payment or confirmation was completed.
@@ -472,7 +472,7 @@ Public orders require:
 
 Public order submission is rate-limited.
 
-Production/staging public ordering is controlled by configuration and remains subject to owner-approved checkout rules.
+Production/staging public ordering is disabled by default. It requires `PUBLIC_ORDERING_ENABLED=true`, an enabled persisted admin setting, and manual payment/order-confirmation modes before the API and checkout settings report it as enabled.
 
 Public order data includes:
 

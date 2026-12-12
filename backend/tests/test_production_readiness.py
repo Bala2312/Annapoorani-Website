@@ -22,7 +22,7 @@ def test_test_startup_refuses_production_and_non_sqlite_databases():
         validate_test_startup("test", "test", "sqlite:///safe_test.db", False)
 
 
-def test_production_configuration_keeps_ordering_disabled_until_pricing_exists():
+def test_production_configuration_allows_explicit_safe_ordering_opt_in():
     backend_dir = Path(__file__).resolve().parents[1]
     environment = os.environ.copy()
     environment.update({
@@ -54,16 +54,62 @@ def test_production_configuration_keeps_ordering_disabled_until_pricing_exists()
     assert disabled.stdout.strip() == "False True"
 
     environment["PUBLIC_ORDERING_ENABLED"] = "true"
+    environment["PAYMENT_MODE"] = "manual"
+    environment["ORDER_CONFIRMATION_MODE"] = "manual"
     enabled = subprocess.run(
-        [sys.executable, "-c", "from app.core.config import PUBLIC_ORDERING_ENABLED"],
+        [sys.executable, "-c", "from app.core.config import PUBLIC_ORDERING_ENABLED, public_ordering_is_enabled; print(PUBLIC_ORDERING_ENABLED, public_ordering_is_enabled({'public_ordering_enabled': True, 'payment_mode': 'manual', 'order_confirmation_mode': 'manual'}))"],
         cwd=backend_dir,
         env=environment,
         capture_output=True,
         text=True,
         check=False,
     )
-    assert enabled.returncode != 0
-    assert "dish prices, taxes, delivery fees" in enabled.stderr
+    assert enabled.returncode == 0, enabled.stderr
+    assert enabled.stdout.strip() == "True True"
+
+
+def test_public_ordering_requires_manual_modes_and_deployment_opt_in(monkeypatch):
+    from app.core import config
+
+    monkeypatch.setattr(config, "APP_ENV", "production")
+    monkeypatch.setattr(config, "PUBLIC_ORDERING_ENABLED", True)
+    assert not config.public_ordering_is_enabled({})
+    operational = {
+        "public_ordering_enabled": True,
+        "payment_mode": "manual",
+        "order_confirmation_mode": "manual",
+    }
+    assert config.public_ordering_is_enabled(operational)
+    assert not config.public_ordering_is_enabled({**operational, "payment_mode": "online"})
+    assert not config.public_ordering_is_enabled({**operational, "order_confirmation_mode": "automatic"})
+    monkeypatch.setattr(config, "PUBLIC_ORDERING_ENABLED", False)
+    assert not config.public_ordering_is_enabled(operational)
+
+
+def test_public_ordering_settings_and_submission_share_deployment_gate(db, client, monkeypatch):
+    from app.api import settings as settings_api
+    from app.core import config
+    from app.models.business_config import BusinessSetting
+
+    db.add(BusinessSetting(
+        key="operational",
+        value='{"public_ordering_enabled": true, "payment_mode": "manual", "order_confirmation_mode": "manual"}',
+    ))
+    db.commit()
+    monkeypatch.setattr(config, "PUBLIC_ORDERING_ENABLED", False)
+    monkeypatch.setattr(settings_api, "PUBLIC_ORDERING_ENABLED", False)
+
+    public = client.get("/api/settings/public")
+    assert public.status_code == 200
+    assert public.json()["public_ordering_enabled"] is False
+    blocked = client.post("/api/orders/public", json={
+        "daily_menu_id": 1,
+        "customer_name": "Test Customer",
+        "customer_phone": "+919876543210",
+        "policy_accepted": True,
+        "items": [{"dish_id": 1, "quantity": 1}],
+    })
+    assert blocked.status_code == 503
 
 
 def test_database_initialization_never_drops_or_creates_production_tables(monkeypatch):

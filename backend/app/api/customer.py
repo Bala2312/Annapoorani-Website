@@ -1,19 +1,38 @@
 import json
+import base64
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.core.security import get_current_user
+from app.core.security import (
+    CSRF_COOKIE_NAME,
+    SESSION_COOKIE_NAME,
+    SESSION_COOKIE_SECURE,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 from app.models.customer_profile import CustomerAddress, CustomerProfile
 from app.models.dish import Dish
+from app.models.audit import AuditLog
+from app.models.order import Order
+from app.models.order_notification import OrderNotificationOutbox
 from app.models.recipe import RecipeSOP
-from app.models.user import User
+from app.models.user import EmailOTPChallenge, OTPChallenge, User
+from app.models.support import SupportTicket
+from app.models.notification import Notification
+from app.core.permissions import Role
+from app.core.config import AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS
+from app.core.rate_limit import RateLimitBackendUnavailable, create_rate_limiter
+from app.services.email_service import EmailService
+from app.services.sms_service import SMSService
 
 
 router = APIRouter()
+contact_change_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "customer-contact-change")
 
 
 class ProfileUpdate(BaseModel):
@@ -39,6 +58,32 @@ class AddressInput(BaseModel):
     is_default: bool = False
 
 
+class EmailChangeRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailChangeConfirm(EmailChangeRequest):
+    otp: str = Field(..., min_length=4, max_length=12)
+
+
+class PhoneChangeRequest(BaseModel):
+    phone: str = Field(..., min_length=8, max_length=30)
+
+
+class PhoneChangeConfirm(PhoneChangeRequest):
+    otp: str = Field(..., min_length=4, max_length=12)
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=12, max_length=128)
+
+
+class AccountDeletion(BaseModel):
+    current_password: str
+    confirmation: str
+
+
 def _profile(db: Session, user: User) -> CustomerProfile:
     profile = db.query(CustomerProfile).filter(CustomerProfile.user_id == user.id).first()
     if profile is None:
@@ -48,11 +93,53 @@ def _profile(db: Session, user: User) -> CustomerProfile:
     return profile
 
 
+def _require_customer(user: User) -> None:
+    if not user.role or user.role.name != Role.CUSTOMER.value:
+        raise HTTPException(status_code=403, detail="This workflow is available to customer accounts only.")
+
+
+def _check_new_password(password: str) -> None:
+    if (
+        len(password) < 12
+        or not any(char.isupper() for char in password)
+        or not any(char.islower() for char in password)
+        or not any(char.isdigit() for char in password)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Password must be at least 12 characters and include upper-case, lower-case, and a number.",
+        )
+
+
+def _normalize_phone(value: str) -> str:
+    digits = "".join(character for character in value if character.isdigit())
+    return f"+{digits}" if value.strip().startswith("+") else digits
+
+
+def _enforce_contact_change_rate_limit(request: Request, identity: str) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    try:
+        retry_after = [
+            remaining
+            for key in (client_ip, identity)
+            if (remaining := contact_change_limiter.check(key)) is not None
+        ]
+    except RateLimitBackendUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Contact verification is temporarily unavailable.") from exc
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many verification requests. Please wait before trying again.",
+            headers={"Retry-After": str(max(retry_after))},
+        )
+
+
 @router.get("/profile")
 def get_profile(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _require_customer(current_user)
     profile = _profile(db, current_user)
     db.commit()
     addresses = db.query(CustomerAddress).filter(CustomerAddress.user_id == current_user.id).order_by(
@@ -96,6 +183,7 @@ def update_profile(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _require_customer(current_user)
     profile = _profile(db, current_user)
     if payload.full_name.strip():
         current_user.full_name = payload.full_name.strip()
@@ -116,6 +204,7 @@ def save_address(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _require_customer(current_user)
     profile = _profile(db, current_user)
     if payload.is_default:
         db.query(CustomerAddress).filter(CustomerAddress.user_id == current_user.id).update({"is_default": False})
@@ -159,6 +248,7 @@ def delete_address(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _require_customer(current_user)
     address = db.query(CustomerAddress).filter(
         CustomerAddress.id == address_id,
         CustomerAddress.user_id == current_user.id,
@@ -181,6 +271,7 @@ def allergy_warnings(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _require_customer(current_user)
     profile = db.query(CustomerProfile).filter(CustomerProfile.user_id == current_user.id).first()
     allergy_notes = (profile.allergy_notes if profile else "").lower()
     if not allergy_notes:
@@ -204,3 +295,276 @@ def allergy_warnings(
         if matches:
             warnings[str(dish.id)] = sorted(set(matches))
     return {"warnings": warnings}
+
+
+@router.post("/account/email/request")
+def request_email_change(
+    payload: EmailChangeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_customer(current_user)
+    email = payload.email.strip().lower()
+    if email == current_user.email.lower():
+        raise HTTPException(status_code=409, detail="This is already the email on your account.")
+    if db.query(User.id).filter(User.email == email, User.id != current_user.id).first():
+        raise HTTPException(status_code=409, detail="That email is already in use.")
+    _enforce_contact_change_rate_limit(request, email)
+    result = EmailService.send_otp(db, email)
+    if result["status"] != "sent":
+        code = 429 if result["status"] == "cooldown" else 503
+        raise HTTPException(status_code=code, detail=result.get("message", "Unable to send verification code."))
+    return {"status": "sent", "email": email, "message": "Verification code sent."}
+
+
+@router.post("/account/email/confirm")
+def confirm_email_change(
+    payload: EmailChangeConfirm,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_customer(current_user)
+    email = payload.email.strip().lower()
+    if db.query(User.id).filter(User.email == email, User.id != current_user.id).first():
+        raise HTTPException(status_code=409, detail="That email is already in use.")
+    if not EmailService.verify_otp(db, email, payload.otp):
+        raise HTTPException(status_code=400, detail="Invalid or expired verification code.")
+    current_user.email = email
+    db.commit()
+    return {"status": "verified", "email": email}
+
+
+@router.post("/account/phone/request")
+def request_phone_change(
+    payload: PhoneChangeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_customer(current_user)
+    phone = _normalize_phone(payload.phone)
+    if len(phone.lstrip("+")) < 8:
+        raise HTTPException(status_code=422, detail="A valid mobile number is required.")
+    if phone == current_user.mobile_number:
+        raise HTTPException(status_code=409, detail="This is already the phone number on your account.")
+    if db.query(User.id).filter(User.mobile_number == phone, User.id != current_user.id).first():
+        raise HTTPException(status_code=409, detail="That phone number is already in use.")
+    _enforce_contact_change_rate_limit(request, phone)
+    result = SMSService.send_otp(db, phone)
+    if result["status"] != "sent":
+        code = 429 if result["status"] == "cooldown" else 503
+        raise HTTPException(status_code=code, detail=result.get("message", "Unable to send verification code."))
+    return {"status": "sent", "phone": phone, "message": "Verification code sent."}
+
+
+@router.post("/account/phone/confirm")
+def confirm_phone_change(
+    payload: PhoneChangeConfirm,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_customer(current_user)
+    phone = _normalize_phone(payload.phone)
+    if db.query(User.id).filter(User.mobile_number == phone, User.id != current_user.id).first():
+        raise HTTPException(status_code=409, detail="That phone number is already in use.")
+    if not SMSService.verify_otp(db, phone, payload.otp):
+        raise HTTPException(status_code=400, detail="Invalid or expired verification code.")
+    current_user.mobile_number = phone
+    db.commit()
+    return {"status": "verified", "phone": phone}
+
+
+@router.post("/account/password")
+def change_password(
+    payload: PasswordChange,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_customer(current_user)
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    _check_new_password(payload.new_password)
+    if verify_password(payload.new_password, current_user.password_hash):
+        raise HTTPException(status_code=422, detail="Choose a password you have not used before.")
+    current_user.password_hash = hash_password(payload.new_password)
+    current_user.token_version += 1
+    db.commit()
+    response.delete_cookie(SESSION_COOKIE_NAME, path="/", secure=SESSION_COOKIE_SECURE, httponly=True, samesite="lax")
+    response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=SESSION_COOKIE_SECURE, samesite="lax")
+    return {"status": "changed", "message": "Password changed. Sign in again with your new password."}
+
+
+@router.get("/account/export")
+def export_account_data(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_customer(current_user)
+    profile = db.query(CustomerProfile).filter(CustomerProfile.user_id == current_user.id).first()
+    addresses = db.query(CustomerAddress).filter(CustomerAddress.user_id == current_user.id).all()
+    orders = db.query(Order).filter(Order.user_id == current_user.id).order_by(Order.placed_at.desc()).all()
+    tickets = db.query(SupportTicket).filter(SupportTicket.user_id == current_user.id).all()
+    notifications = db.query(Notification).filter(
+        Notification.user_id == current_user.id
+    ).order_by(Notification.created_at.desc()).all()
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "account": {
+            "id": current_user.id,
+            "username": current_user.username,
+            "full_name": current_user.full_name,
+            "email": current_user.email,
+            "phone": current_user.mobile_number,
+            "created_at": current_user.created_at.isoformat() if current_user.created_at else None,
+        },
+        "profile": {
+            "age": profile.age,
+            "sex": profile.sex,
+            "favorite_dishes": json.loads(profile.favorite_dishes or "[]"),
+            "dietary_preferences": profile.dietary_preferences,
+            "allergy_notes": profile.allergy_notes,
+            "communication_preferences": profile.communication_preferences,
+        } if profile else None,
+        "addresses": [
+            {
+                "label": item.label, "house_flat": item.house_flat, "street": item.street,
+                "area": item.area, "city": item.city, "pin_code": item.pin_code,
+                "landmark": item.landmark, "delivery_instructions": item.delivery_instructions,
+                "is_default": item.is_default,
+            }
+            for item in addresses
+        ],
+        "orders": [
+            {
+                "id": order.id,
+                "daily_menu_id": order.daily_menu_id,
+                "status": order.status,
+                "confirmation_status": order.confirmation_status,
+                "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
+                "cancelled_at": order.cancelled_at.isoformat() if order.cancelled_at else None,
+                "status_updated_at": order.status_updated_at.isoformat() if order.status_updated_at else None,
+                "payment_status": order.payment_status,
+                "payment_provider": order.payment_provider,
+                "payment_reference": order.payment_reference,
+                "refund_status": order.refund_status,
+                "refund_amount": float(order.refund_amount or 0),
+                "refund_reason": order.refund_reason,
+                "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
+                "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+                "delivery_address": order.delivery_address,
+                "customer_email": order.customer_email,
+                "customer_phone": order.customer_phone,
+                "notes": order.notes,
+                "gst_rate_percent": float(order.gst_rate_percent) if order.gst_rate_percent is not None else None,
+                "delivery_fee": float(order.delivery_fee or 0),
+                "other_fees": float(order.other_fees or 0),
+                "items": [
+                    {
+                        "dish_id": item.dish_id,
+                        "dish": item.dish.name,
+                        "quantity": item.quantity,
+                        "unit_price": float(item.unit_price) if item.unit_price is not None else None,
+                        "notes": item.notes,
+                    }
+                    for item in order.items
+                ],
+            }
+            for order in orders
+        ],
+        "support_tickets": [
+            {
+                "id": ticket.id, "subject": ticket.subject, "category": ticket.category,
+                "status": ticket.status, "order_id": ticket.order_id,
+                "feedback_rating": ticket.feedback_rating,
+                "feedback": ticket.feedback, "created_at": ticket.created_at.isoformat(),
+                "updated_at": ticket.updated_at.isoformat(),
+                "resolved_at": ticket.resolved_at.isoformat() if ticket.resolved_at else None,
+                "closed_at": ticket.closed_at.isoformat() if ticket.closed_at else None,
+                "messages": [
+                    {
+                        "sender_user_id": message.sender_user_id,
+                        "sender_name": message.sender.full_name if message.sender else message.sender_role.title(),
+                        "sender_role": message.sender_role, "message": message.message,
+                        "created_at": message.created_at.isoformat(),
+                        "attachments": [
+                            {
+                                "id": attachment.id,
+                                "file_name": attachment.file_name,
+                                "content_type": attachment.content_type,
+                                "content_base64": base64.b64encode(attachment.content).decode("ascii"),
+                            }
+                            for attachment in message.attachments
+                        ],
+                    }
+                    for message in ticket.messages
+                ],
+            }
+            for ticket in tickets
+        ],
+        "notifications": [
+            {
+                "category": notification.category,
+                "title": notification.title,
+                "message": notification.message,
+                "entity_type": notification.entity_type,
+                "entity_id": notification.entity_id,
+                "is_read": notification.is_read,
+                "created_at": notification.created_at.isoformat() if notification.created_at else None,
+            }
+            for notification in notifications
+        ],
+    }
+
+
+@router.delete("/account")
+def delete_account(
+    payload: AccountDeletion,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_customer(current_user)
+    if payload.confirmation != "DELETE ACCOUNT":
+        raise HTTPException(status_code=422, detail="Type DELETE ACCOUNT to confirm.")
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+
+    user_id = current_user.id
+    old_email = current_user.email
+    old_phone = current_user.mobile_number
+    orders = db.query(Order).filter(Order.user_id == user_id).all()
+    order_ids = [order.id for order in orders]
+    if order_ids:
+        db.query(OrderNotificationOutbox).filter(
+            OrderNotificationOutbox.order_id.in_(order_ids)
+        ).delete(synchronize_session=False)
+    for order in orders:
+        order.user_id = None
+        order.customer_name = "Deleted customer"
+        order.customer_email = None
+        order.customer_phone = None
+        order.delivery_address = None
+        order.notes = ""
+    for ticket in db.query(SupportTicket).filter(SupportTicket.user_id == user_id).all():
+        db.delete(ticket)
+    profile = db.query(CustomerProfile).filter(CustomerProfile.user_id == user_id).first()
+    if profile:
+        db.delete(profile)
+    if old_email:
+        db.query(EmailOTPChallenge).filter(EmailOTPChallenge.email == old_email).delete()
+    if old_phone:
+        db.query(OTPChallenge).filter(OTPChallenge.mobile_number == old_phone).delete()
+    db.query(Notification).filter(Notification.user_id == user_id).delete()
+    db.query(AuditLog).filter(AuditLog.actor_user_id == user_id).update(
+        {"actor_user_id": None, "payload": "{}"}
+    )
+    db.query(AuditLog).filter(
+        AuditLog.entity_type == "user", AuditLog.entity_id == user_id
+    ).update({"entity_id": 0, "payload": "{}"})
+    db.delete(current_user)
+    db.commit()
+    response.delete_cookie(SESSION_COOKIE_NAME, path="/", secure=SESSION_COOKIE_SECURE, httponly=True, samesite="lax")
+    response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=SESSION_COOKIE_SECURE, samesite="lax")
+    return {"status": "deleted", "message": "Your account was permanently deleted and personal profile data removed."}

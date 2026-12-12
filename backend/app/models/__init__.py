@@ -10,12 +10,14 @@ from app.models.contact import ContactEnquiry
 from app.models.business_config import BusinessSetting
 from app.models.policy import PolicyDocument
 from app.models.order import Order, OrderItem
+from app.models.order_notification import OrderNotificationOutbox
 from app.models.production import ProductionBatch
 from app.models.recipe import RecipeSOP
 from app.models.reconciliation import ServiceReconciliation
 from app.models.role import Role
 from app.models.user import AuthThrottle, EmailOTPChallenge, OTPChallenge, User
 from app.models.customer_profile import CustomerAddress, CustomerProfile
+from app.models.support import SupportTicket, TicketAttachment, TicketMessage
 from app.models.yield_log import WasteDecomposition, YieldEntry
 
 __all__ = [
@@ -23,6 +25,9 @@ __all__ = [
     "User",
     "CustomerProfile",
     "CustomerAddress",
+    "SupportTicket",
+    "TicketMessage",
+    "TicketAttachment",
     "OTPChallenge",
     "EmailOTPChallenge",
     "AuthThrottle",
@@ -34,6 +39,7 @@ __all__ = [
     "DailyMenuItem",
     "Order",
     "OrderItem",
+    "OrderNotificationOutbox",
     "StockBatch",
     "MarketPrice",
     "InventoryMovement",

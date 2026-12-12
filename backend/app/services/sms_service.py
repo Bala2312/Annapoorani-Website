@@ -22,6 +22,37 @@ def normalize_mobile_number(value: str) -> str:
 
 class SMSService:
     @staticmethod
+    def send_message(mobile_number: str, body: str) -> None:
+        mobile = normalize_mobile_number(mobile_number)
+        if len(mobile.lstrip("+")) < 8:
+            raise ValueError("A valid mobile number is required.")
+        if config_module.SMS_PROVIDER != "twilio" or not (
+            config_module.TWILIO_ACCOUNT_SID
+            and config_module.TWILIO_AUTH_TOKEN
+            and config_module.TWILIO_PHONE_NUMBER
+        ):
+            raise RuntimeError("Transactional SMS delivery is not configured.")
+        payload = urlencode({
+            "From": config_module.TWILIO_PHONE_NUMBER,
+            "To": mobile,
+            "Body": body[:1500],
+        }).encode()
+        auth = base64.b64encode(
+            f"{config_module.TWILIO_ACCOUNT_SID}:{config_module.TWILIO_AUTH_TOKEN}".encode()
+        ).decode()
+        req = urllib_request.Request(
+            f"https://api.twilio.com/2010-04-01/Accounts/{config_module.TWILIO_ACCOUNT_SID}/Messages.json",
+            data=payload,
+            method="POST",
+            headers={"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"},
+        )
+        try:
+            with urllib_request.urlopen(req, timeout=10):
+                pass
+        except Exception as exc:
+            raise RuntimeError("Unable to deliver transactional SMS.") from exc
+
+    @staticmethod
     def generate_otp() -> str:
         return f"{secrets.randbelow(1_000_000):06d}"
 

@@ -97,6 +97,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const form = document.querySelector('#checkoutForm');
   const nameInput = document.querySelector('#checkoutName');
   const phoneInput = document.querySelector('#checkoutPhone');
+  const emailInput = document.querySelector('#checkoutEmail');
   const notesInput = document.querySelector('#checkoutNotes');
   const addressInput = document.querySelector('#checkoutAddress');
   const policyAcceptedInput = document.querySelector('#checkoutPolicyAccepted');
@@ -110,6 +111,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const profile = JSON.parse(localStorage.getItem('ck_user') || '{}');
     if (profile.role === 'customer') {
       const profileData = await window.api.apiRequest('/customer/profile');
+      if (profileData.profile?.email && emailInput) emailInput.value = profileData.profile.email;
+      if (profileData.profile?.name && nameInput) nameInput.value = profileData.profile.name;
+      if (profileData.profile?.phone && phoneInput) phoneInput.value = profileData.profile.phone;
       const defaultAddress = (profileData.addresses || []).find((address) => address.is_default) || (profileData.addresses || [])[0];
       if (defaultAddress && addressInput) {
         const formatted = [
@@ -220,6 +224,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           daily_menu_id: Number(activeMenu.menu_id),
           customer_name: customerName,
           customer_phone: phone,
+          customer_email: emailInput ? emailInput.value.trim() || null : null,
           website_url: honeypotInput.value,
           notes: noteParts.join(' | '),
           delivery_address: addressInput ? addressInput.value.trim() : '',
@@ -230,7 +235,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       localStorage.removeItem('annapooraniCart');
       localStorage.removeItem('annapooraniCheckoutDetails');
-      document.querySelector('#orderSuccessMessage').textContent = `Order request #${result.order_id} has been received. It is not confirmed or charged by this website.`;
+      const deliverySummary = Object.entries(result.notification_delivery || {})
+        .map(([channel, state]) => `${channel}: ${state.replaceAll('_', ' ')}`)
+        .join('; ');
+      document.querySelector('#orderSuccessMessage').textContent = `Order request #${result.order_id} has been received. It is not confirmed or charged by this website.${deliverySummary ? ` Order updates — ${deliverySummary}.` : ''}`;
       form.classList.add('d-none');
       document.querySelector('.order-summary').classList.add('d-none');
       document.querySelector('.checkout-heading').classList.add('d-none');
@@ -247,6 +255,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (savedDetails) {
       nameInput.value = savedDetails.customerName || nameInput.value;
       phoneInput.value = savedDetails.phone || '';
+      if (emailInput) emailInput.value = savedDetails.email || emailInput.value;
       notesInput.value = savedDetails.notes || '';
       if (addressInput) addressInput.value = savedDetails.deliveryAddress || '';
       localStorage.removeItem('annapooraniCheckoutDetails');

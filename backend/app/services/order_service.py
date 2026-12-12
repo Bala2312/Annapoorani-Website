@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.core.pricing import calculate_gst, round_rupees
+from app.core.pricing import round_rupees
 from app.models.dish import Dish
 from app.models.inventory import InventoryMovement
 from app.models.menu import DailyMenu, DailyMenuItem
@@ -24,19 +24,23 @@ class OrderService:
         )
 
     @staticmethod
-    def _order_totals(items: list[OrderItem]) -> dict:
+    def _order_totals(order: Order) -> dict:
+        items = order.items
         if any(item.unit_price is None for item in items):
-            return {"subtotal": None, "gst": None, "gst_rate_percent": 18, "total_amount": None}
+            return {"subtotal": None, "gst": None, "gst_rate_percent": float(order.gst_rate_percent), "total_amount": None}
         subtotal = round_rupees(sum(
             (Decimal(str(item.unit_price)) * int(item.quantity) for item in items),
             Decimal("0"),
         ))
-        gst = calculate_gst(subtotal)
+        gst = round_rupees(subtotal * Decimal(str(order.gst_rate_percent)) / Decimal("100"))
+        total = subtotal + gst + Decimal(str(order.delivery_fee or 0)) + Decimal(str(order.other_fees or 0))
         return {
             "subtotal": float(subtotal),
             "gst": float(gst),
-            "gst_rate_percent": 18,
-            "total_amount": float(subtotal + gst),
+            "gst_rate_percent": float(order.gst_rate_percent),
+            "delivery_fee": float(order.delivery_fee or 0),
+            "other_fees": float(order.other_fees or 0),
+            "total_amount": float(total),
         }
 
     @staticmethod
@@ -49,6 +53,7 @@ class OrderService:
         quantity: int = 1,
         customer_name: str = "",
         notes: str = "",
+        commit: bool = True,
     ) -> Order:
         if quantity <= 0:
             raise ValueError("Order quantity must be greater than zero.")
@@ -72,6 +77,7 @@ class OrderService:
             user_id=user_id,
             status="placed",
             placed_at=datetime.now(timezone.utc),
+            status_updated_at=datetime.now(timezone.utc),
             customer_name=customer_name,
             notes=notes,
         )
@@ -90,9 +96,6 @@ class OrderService:
             notes=notes,
         )
         db.add(item)
-        db.commit()
-        db.refresh(order)
-        db.refresh(item)
         AuditService.write_log(
             db,
             action="order_created",
@@ -101,6 +104,10 @@ class OrderService:
             actor_user_id=user_id,
             details={"daily_menu_id": daily_menu_id, "dish_id": dish_id, "quantity": int(quantity), "customer_name": customer_name},
         )
+        if commit:
+            db.commit()
+            db.refresh(order)
+            db.refresh(item)
         return order
 
     @staticmethod
@@ -111,9 +118,11 @@ class OrderService:
         user_id: int | None,
         customer_name: str = "",
         customer_phone: str | None = None,
+        customer_email: str | None = None,
         notes: str = "",
         items: list[dict],
         require_price: bool = False,
+        commit: bool = True,
     ) -> Order:
         """Create a single order with multiple items atomically."""
         if not items or len(items) == 0:
@@ -160,7 +169,9 @@ class OrderService:
             placed_at=datetime.now(timezone.utc),
             customer_name=customer_name,
             customer_phone=customer_phone,
+            customer_email=customer_email,
             notes=notes,
+            status_updated_at=datetime.now(timezone.utc),
         )
         db.add(order)
         db.flush()
@@ -179,8 +190,6 @@ class OrderService:
             )
             db.add(order_item)
 
-        db.commit()
-        db.refresh(order)
         AuditService.write_log(
             db,
             action="order_created",
@@ -189,6 +198,9 @@ class OrderService:
             actor_user_id=user_id,
             details={"daily_menu_id": daily_menu_id, "items": items, "customer_name": customer_name, "guest_order": user_id is None},
         )
+        if commit:
+            db.commit()
+            db.refresh(order)
         return order
 
     @staticmethod
@@ -236,7 +248,9 @@ class OrderService:
                 "status": order.status,
                 "customer_name": order.customer_name,
                 "customer_phone": order.customer_phone,
+                "customer_email": order.customer_email or (order.user.email if order.user else None),
                 "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+                "status_updated_at": order.status_updated_at.isoformat() if order.status_updated_at else None,
                 "confirmation_status": order.confirmation_status,
                 "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
                 "delivery_address": order.delivery_address,
@@ -259,7 +273,7 @@ class OrderService:
                     }
                     for item in order.items
                 ],
-                **OrderService._order_totals(order.items),
+                **OrderService._order_totals(order),
             }
             for order in orders
         ]

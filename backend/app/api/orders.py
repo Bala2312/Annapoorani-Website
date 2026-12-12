@@ -1,19 +1,31 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, datetime, timezone
 
-from app.core.security import get_current_user, require_permission
+from app.core.security import get_current_user, get_optional_current_user, require_permission
 from app.db.session import get_db
 from app.api.auth import normalize_mobile_number
-from app.core.config import PUBLIC_ORDERING_ENABLED, PUBLIC_ORDER_RATE_LIMIT, PUBLIC_ORDER_RATE_WINDOW_SECONDS
+from app.core.config import (
+    PUBLIC_ORDER_RATE_LIMIT,
+    PUBLIC_ORDER_RATE_WINDOW_SECONDS,
+    public_ordering_is_enabled,
+)
 from app.core.rate_limit import RateLimitBackendUnavailable, RateLimiter, create_rate_limiter
 from app.services.order_service import OrderService
 from app.services.production_service import ProductionService
 from app.models.order import Order
 import json
+import math
 from app.models.business_config import BusinessSetting
+from app.models.user import User
+from app.services.order_notification_service import (
+    dispatch_order_notifications,
+    enqueue_order_notifications,
+)
+from app.services.invoice_service import render_order_invoice
 
 router = APIRouter()
 public_order_limiter: RateLimiter = create_rate_limiter(
@@ -21,6 +33,14 @@ public_order_limiter: RateLimiter = create_rate_limiter(
     PUBLIC_ORDER_RATE_WINDOW_SECONDS,
     "public-order",
 )
+
+
+def _commit_order_event(db: Session, order: Order, event: str) -> dict[str, str]:
+    outbox_ids, delivery = enqueue_order_notifications(db, order, event)
+    db.commit()
+    if outbox_ids:
+        delivery.update(dispatch_order_notifications(db, outbox_ids))
+    return delivery
 
 
 class OrderItemInput(BaseModel):
@@ -45,6 +65,7 @@ class PublicOrderCreateRequest(BaseModel):
     daily_menu_id: int
     customer_name: str = Field(..., min_length=2, max_length=150)
     customer_phone: str = Field(..., min_length=8, max_length=30)
+    customer_email: EmailStr | None = None
     notes: str = Field(default="", max_length=255)
     website_url: str = Field(default="", max_length=255)
     items: List[OrderItemInput] = Field(min_length=1)
@@ -78,6 +99,10 @@ class RefundRequest(BaseModel):
     refund_reason: str = Field(default="", max_length=255)
 
 
+class OrderStatusUpdateRequest(BaseModel):
+    status: str = Field(..., pattern=r"^(confirmed|preparing|ready|out_for_delivery|delivered|fulfilled|cancelled)$")
+
+
 @router.get("/service/{daily_menu_id}")
 def service_orders(daily_menu_id: int, db: Session = Depends(get_db), _: object = Depends(require_permission("orders"))):
     return {"orders": OrderService.list_service_orders(db, daily_menu_id)}
@@ -102,7 +127,8 @@ def create_order(payload: OrderCreateRequest, db: Session = Depends(get_db), cur
                 user_id=current_user.id,
                 customer_name=payload.customer_name,
                 notes=payload.notes,
-                items=[{"dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes} for item in payload.items]
+                items=[{"dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes} for item in payload.items],
+                commit=False,
             )
         else:
             # Backward compatibility - requires dish_id and quantity in request
@@ -116,18 +142,30 @@ def create_order(payload: OrderCreateRequest, db: Session = Depends(get_db), cur
                 quantity=payload.quantity,
                 customer_name=payload.customer_name,
                 notes=payload.notes,
+                commit=False,
             )
-        return {"message": "Order created", "order_id": order.id, "status": order.status}
+        delivery = _commit_order_event(db, order, "received; payment pending")
+        return {"message": "Order created", "order_id": order.id, "status": order.status, "notification_delivery": delivery}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/public")
-def create_public_order(payload: PublicOrderCreateRequest, request: Request, db: Session = Depends(get_db)):
-    if not PUBLIC_ORDERING_ENABLED:
+def create_public_order(
+    payload: PublicOrderCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+):
+    setting_row = db.query(BusinessSetting).filter(BusinessSetting.key == "operational").first()
+    try:
+        saved = json.loads(setting_row.value) if setting_row else {}
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=503, detail="Ordering configuration is invalid.") from exc
+    if not isinstance(saved, dict) or not public_ordering_is_enabled(saved):
         raise HTTPException(
             status_code=503,
-            detail="Public ordering is disabled until business pricing and confirmation settings are configured.",
+            detail="Public ordering is disabled by deployment or business settings.",
         )
     client_ip = request.client.host if request.client else "unknown"
     try:
@@ -155,25 +193,54 @@ def create_public_order(payload: PublicOrderCreateRequest, request: Request, db:
     if not customer_phone:
         raise HTTPException(status_code=422, detail="A valid mobile number is required.")
     try:
+        if not isinstance(saved, dict):
+            raise ValueError("Business fees and tax settings must be an object.")
+        try:
+            gst_rate = float(saved.get("gst_rate", 18))
+            delivery_fee = float(saved.get("delivery_fee", 0))
+            extra_fees = saved.get("extra_fees", {})
+            if not isinstance(extra_fees, dict):
+                raise ValueError
+            extra_fee_values = [float(extra_fees.get(key, 0)) for key in ("packing_fee", "service_fee")]
+            other_fees = sum(extra_fee_values)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Business fees and tax settings must contain valid numbers.") from exc
+        if (
+            not math.isfinite(gst_rate)
+            or not math.isfinite(delivery_fee)
+            or not all(math.isfinite(value) for value in extra_fee_values)
+            or not 0 <= gst_rate <= 100
+            or delivery_fee < 0
+            or min(extra_fee_values, default=0) < 0
+        ):
+            raise ValueError("Business fees and tax settings must be non-negative and valid.")
         order = OrderService.create_order_with_items(
             db,
             daily_menu_id=payload.daily_menu_id,
-            user_id=None,
+            user_id=(
+                current_user.id
+                if current_user and current_user.role and current_user.role.name == "customer"
+                else None
+            ),
             customer_name=customer_name,
             customer_phone=customer_phone,
+            customer_email=payload.customer_email.lower() if payload.customer_email else (
+                current_user.email if current_user and current_user.role and current_user.role.name == "customer" else None
+            ),
             notes=payload.notes.strip(),
             items=[
                 {"dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes}
                 for item in payload.items
             ],
             require_price=True,
+            commit=False,
         )
-        setting_row = db.query(BusinessSetting).filter(BusinessSetting.key == "operational").first()
-        saved = json.loads(setting_row.value) if setting_row else {}
         order.delivery_address = payload.delivery_address.strip()
-        order.delivery_fee = float(saved.get("delivery_fee", 0))
-        db.commit()
-        return {"message": "Order created", "order_id": order.id, "status": order.status}
+        order.gst_rate_percent = gst_rate
+        order.delivery_fee = delivery_fee
+        order.other_fees = other_fees
+        delivery = _commit_order_event(db, order, "received; payment pending")
+        return {"message": "Order created", "order_id": order.id, "status": order.status, "notification_delivery": delivery}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -227,12 +294,16 @@ def my_orders(
                 "status": order.status,
                 "confirmation_status": order.confirmation_status,
                 "payment_status": order.payment_status,
+                "customer_email": order.customer_email or (order.user.email if order.user else None),
+                "delivery_address": order.delivery_address,
                 "refund_status": order.refund_status,
                 "delivery_fee": float(order.delivery_fee or 0),
                 "refund_reason": order.refund_reason,
                 "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
                 "placed_at": order.placed_at.isoformat() if order.placed_at else None,
                 "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
+                "status_updated_at": order.status_updated_at.isoformat() if order.status_updated_at else None,
+                "customer_name": order.customer_name,
                 "items": [
                     {
                         "dish_id": item.dish_id,
@@ -246,6 +317,23 @@ def my_orders(
             for order in orders
         ]
     }
+
+
+@router.get("/mine/{order_id}/invoice", response_class=HTMLResponse)
+def my_order_invoice(
+    order_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    order = db.query(Order).filter(Order.id == order_id, Order.user_id == current_user.id).first()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    if any(item.unit_price is None for item in order.items):
+        raise HTTPException(status_code=409, detail="A receipt is not available until all order items have configured prices.")
+    return HTMLResponse(
+        render_order_invoice(order, current_user.full_name),
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.get("/sales/ledger")
@@ -273,9 +361,11 @@ def sales_ledger(
                 "notes": item.notes,
             })
 
-        gst = round(subtotal * 0.18, 2)
+        gst_rate = float(order.gst_rate_percent or 18)
+        gst = round(subtotal * gst_rate / 100, 2)
         delivery_fee = float(order.delivery_fee or 0)
-        gross_total = round(subtotal + gst + delivery_fee, 2)
+        other_fees = float(order.other_fees or 0)
+        gross_total = round(subtotal + gst + delivery_fee + other_fees, 2)
         refund_amount = float(order.refund_amount or 0)
         is_cancelled = order.status == "cancelled"
         is_refunded = order.payment_status == "refunded" or order.refund_status == "processed"
@@ -323,8 +413,9 @@ def sales_ledger(
             "items": item_rows,
             "subtotal": round(subtotal, 2),
             "gst": gst,
-            "gst_rate_percent": 18,
+            "gst_rate_percent": gst_rate,
             "delivery_fee": delivery_fee,
+            "other_fees": other_fees,
             "gross_total": gross_total,
             "net_total": round(net_total, 2),
         })
@@ -364,6 +455,7 @@ def cancel_my_order(
         raise HTTPException(status_code=409, detail="This order can no longer be cancelled.")
     order.status = "cancelled"
     order.cancelled_at = datetime.now(timezone.utc)
+    order.status_updated_at = order.cancelled_at
     order.cancellation_reason = payload.reason
     order.confirmation_status = "cancelled"
     if order.payment_status == "paid":
@@ -373,13 +465,14 @@ def cancel_my_order(
         order.refund_amount = float(sum(
             (float(item.unit_price or 0) * int(item.quantity) for item in order.items),
             0,
-        ) + float(order.delivery_fee or 0))
-    db.commit()
+        ) * (1 + float(order.gst_rate_percent or 18) / 100) + float(order.delivery_fee or 0) + float(order.other_fees or 0))
+    delivery = _commit_order_event(db, order, "cancelled")
     return {
         "status": "cancelled",
         "order_id": order.id,
         "refund_status": order.refund_status,
         "message": "Order cancelled." + (" A refund request was submitted." if order.refund_status == "requested" else ""),
+        "notification_delivery": delivery,
     }
 
 
@@ -404,13 +497,13 @@ def request_my_refund(
         (float(item.unit_price or 0) * int(item.quantity) for item in order.items),
         0,
     )
-    gst = round(subtotal * 0.18, 2)
+    gst = round(subtotal * float(order.gst_rate_percent or 18) / 100, 2)
     order.refund_status = "requested"
     order.refund_reason = payload.reason or "Customer refund request"
     order.refund_requested_at = datetime.now(timezone.utc)
-    order.refund_amount = round(subtotal + gst + float(order.delivery_fee or 0), 2)
-    db.commit()
-    return {"status": "requested", "order_id": order.id, "refund_status": order.refund_status}
+    order.refund_amount = round(subtotal + gst + float(order.delivery_fee or 0) + float(order.other_fees or 0), 2)
+    delivery = _commit_order_event(db, order, "refund requested")
+    return {"status": "requested", "order_id": order.id, "refund_status": order.refund_status, "notification_delivery": delivery}
 
 
 @router.post("/{order_id}/confirm")
@@ -422,11 +515,69 @@ def confirm_order(
     order = db.query(Order).filter(Order.id == order_id).first()
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    if order.status == "confirmed":
+        return {
+            "status": "confirmed",
+            "order_id": order.id,
+            "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
+            "notification_delivery": {},
+        }
+    if order.status not in {"placed", "included_in_batch"}:
+        raise HTTPException(status_code=409, detail="This order can no longer be confirmed.")
     order.status = "confirmed"
     order.confirmation_status = "confirmed"
     order.confirmed_at = datetime.now(timezone.utc)
-    db.commit()
-    return {"status": "confirmed", "order_id": order.id, "confirmed_at": order.confirmed_at.isoformat()}
+    order.status_updated_at = order.confirmed_at
+    delivery = _commit_order_event(db, order, "confirmed")
+    return {"status": "confirmed", "order_id": order.id, "confirmed_at": order.confirmed_at.isoformat(), "notification_delivery": delivery}
+
+
+@router.post("/{order_id}/status")
+def update_order_status(
+    order_id: int,
+    payload: OrderStatusUpdateRequest,
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("orders")),
+):
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    allowed_next = {
+        "placed": {"confirmed", "preparing", "cancelled"},
+        "included_in_batch": {"preparing", "cancelled"},
+        "confirmed": {"preparing", "cancelled"},
+        "preparing": {"ready", "cancelled"},
+        "ready": {"out_for_delivery", "delivered", "fulfilled"},
+        "out_for_delivery": {"delivered"},
+    }
+    if payload.status == order.status:
+        return {"status": order.status, "order_id": order.id, "notification_delivery": {}}
+    if payload.status not in allowed_next.get(order.status, set()):
+        raise HTTPException(status_code=409, detail=f"Order cannot move from {order.status} to {payload.status}.")
+    order.status = payload.status
+    order.status_updated_at = datetime.now(timezone.utc)
+    if payload.status == "confirmed":
+        order.confirmation_status = "confirmed"
+        order.confirmed_at = order.status_updated_at
+    if payload.status == "cancelled":
+        order.confirmation_status = "cancelled"
+        order.cancelled_at = order.status_updated_at
+        if order.payment_status == "paid":
+            order.refund_status = "requested"
+            order.refund_reason = "Order cancelled by the kitchen"
+            order.refund_requested_at = order.status_updated_at
+            order.refund_amount = round(
+                sum(float(item.unit_price or 0) * item.quantity for item in order.items)
+                * (1 + float(order.gst_rate_percent or 18) / 100)
+                + float(order.delivery_fee or 0)
+                + float(order.other_fees or 0),
+                2,
+            )
+    event = payload.status.replace("_", " ")
+    if order.payment_status != "paid":
+        event = f"{event}; payment pending"
+    delivery = _commit_order_event(db, order, event)
+    return {"status": order.status, "order_id": order.id, "notification_delivery": delivery}
 
 
 @router.post("/{order_id}/payment")
@@ -439,11 +590,16 @@ def update_payment(
     order = db.query(Order).filter(Order.id == order_id).first()
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    previous_payment_status = order.payment_status
     order.payment_status = payload.payment_status
     order.payment_provider = payload.payment_provider
     order.payment_reference = payload.payment_reference or None
-    db.commit()
-    return {"status": "saved", "order_id": order.id, "payment_status": order.payment_status}
+    delivery = {}
+    if previous_payment_status != order.payment_status:
+        delivery = _commit_order_event(db, order, f"payment {order.payment_status}")
+    else:
+        db.commit()
+    return {"status": "saved", "order_id": order.id, "payment_status": order.payment_status, "notification_delivery": delivery}
 
 
 @router.post("/{order_id}/refund")
@@ -464,8 +620,22 @@ def update_refund(
         order.refund_requested_at = datetime.now(timezone.utc)
     if payload.refund_status == "processed":
         order.payment_status = "refunded"
-    db.commit()
-    return {"status": "saved", "order_id": order.id, "refund_status": order.refund_status}
+    delivery = _commit_order_event(db, order, f"refund {order.refund_status}")
+    return {"status": "saved", "order_id": order.id, "refund_status": order.refund_status, "notification_delivery": delivery}
+
+
+@router.get("/{order_id}/invoice", response_class=HTMLResponse)
+def order_invoice(
+    order_id: int,
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("orders")),
+):
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    if any(item.unit_price is None for item in order.items):
+        raise HTTPException(status_code=409, detail="A receipt is not available until all order items have configured prices.")
+    return HTMLResponse(render_order_invoice(order), headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/{order_id}")
@@ -482,4 +652,4 @@ def get_order(order_id: int, db: Session = Depends(get_db), _: object = Depends(
             "notes": item.notes,
         }
         for item in order.items
-    ], **OrderService._order_totals(order.items)}
+    ], **OrderService._order_totals(order)}

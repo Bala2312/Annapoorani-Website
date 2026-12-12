@@ -65,7 +65,21 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing credentials",
         )
+    return _get_user_from_token(token, db)
 
+
+async def get_optional_current_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
+) -> User | None:
+    token = credentials.credentials if credentials and credentials.credentials else request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
+        return None
+    return _get_user_from_token(token, db)
+
+
+def _get_user_from_token(token: str, db: Session) -> User:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except jwt.PyJWTError as exc:

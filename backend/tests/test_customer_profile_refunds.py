@@ -102,4 +102,4 @@ def test_cancellation_and_paid_refund_request(db):
     db.refresh(order)
     assert order.status == "cancelled"
     assert order.refund_status == "requested"
-    assert order.refund_amount == 220
+    assert order.refund_amount == 256

@@ -14,6 +14,7 @@
         <div><p class="page-kicker">Customer account</p><h1>My Profile</h1></div>
         <div class="d-flex gap-2">
           <a class="btn btn-outline-primary" href="/pages/my-orders.html">My Orders</a>
+          <a class="btn btn-outline-primary" href="/pages/support.html">Support</a>
           <a class="btn btn-outline-primary" href="/menu.html">Menu</a>
         </div>
       </div>
@@ -36,6 +37,43 @@
               <div class="mb-3"><label class="form-label" for="profileCommunication">Communication preferences</label><input id="profileCommunication" class="form-control" placeholder="Email and order updates" /></div>
               <button class="btn btn-primary" type="submit">Save profile</button>
             </form>
+          </div>
+        </div>
+        <div class="row g-4 mt-1">
+          <div class="col-lg-6">
+            <section class="form-card h-100">
+              <h5>Password and verified contacts</h5>
+              <form id="passwordChangeForm" class="mb-4">
+                <div class="mb-3"><label class="form-label" for="currentPassword">Current password</label><input id="currentPassword" type="password" class="form-control" autocomplete="current-password" required /></div>
+                <div class="mb-3"><label class="form-label" for="newPassword">New password</label><input id="newPassword" type="password" class="form-control" minlength="12" autocomplete="new-password" required /><small class="text-muted">At least 12 characters with upper-case, lower-case, and a number.</small></div>
+                <button class="btn btn-primary" type="submit">Change password</button>
+              </form>
+              <form id="emailChangeForm" class="border-top pt-3 mb-4">
+                <label class="form-label" for="newEmail">Change email</label>
+                <div class="input-group mb-2"><input id="newEmail" type="email" class="form-control" required /><button class="btn btn-outline-primary" id="sendEmailCode" type="button">Send code</button></div>
+                <div class="input-group"><input id="emailCode" class="form-control" inputmode="numeric" autocomplete="one-time-code" placeholder="Email verification code" required /><button class="btn btn-outline-success" type="submit">Verify and save</button></div>
+              </form>
+              <form id="phoneChangeForm" class="border-top pt-3">
+                <label class="form-label" for="newPhone">Change phone</label>
+                <div class="input-group mb-2"><input id="newPhone" type="tel" class="form-control" required /><button class="btn btn-outline-primary" id="sendPhoneCode" type="button">Send code</button></div>
+                <div class="input-group"><input id="phoneCode" class="form-control" inputmode="numeric" autocomplete="one-time-code" placeholder="SMS verification code" required /><button class="btn btn-outline-success" type="submit">Verify and save</button></div>
+              </form>
+            </section>
+          </div>
+          <div class="col-lg-6">
+            <section class="form-card h-100">
+              <h5>Privacy controls</h5>
+              <p class="text-muted">Download a copy of your profile, saved addresses, orders, tickets, and submitted support images.</p>
+              <button id="exportAccountData" class="btn btn-outline-primary mb-4" type="button">Download my data</button>
+              <hr />
+              <h6 class="text-danger">Delete account</h6>
+              <p class="small text-muted">Your profile and support tickets will be removed. Historical order totals are retained for business records, with your personal details removed.</p>
+              <form id="deleteAccountForm">
+                <div class="mb-3"><label class="form-label" for="deletePassword">Current password</label><input id="deletePassword" type="password" class="form-control" autocomplete="current-password" required /></div>
+                <div class="mb-3"><label class="form-label" for="deleteConfirmation">Type DELETE ACCOUNT</label><input id="deleteConfirmation" class="form-control" required /></div>
+                <button class="btn btn-danger" type="submit">Delete my account</button>
+              </form>
+            </section>
           </div>
         </div>
         <div class="col-lg-6">

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from typing import Literal
 import json
 from datetime import datetime, timezone
 
@@ -15,10 +16,12 @@ from app.core.config import (
     EXPENSE_CATEGORIES,
     MARKET_PRICE_SOURCE,
     MONITORING_DSN,
+    MONITORING_WEBHOOK_URL,
     OPERATIONAL_POLICIES,
     ORDER_CONFIRMATION_MODE,
     PAYMENT_MODE,
     PUBLIC_ORDERING_ENABLED,
+    public_ordering_is_enabled,
     SERVICE_DAY_CUTOFF,
     SMS_CONFIGURED,
     SMS_PROVIDER,
@@ -44,8 +47,8 @@ class SettingsUpdate(BaseModel):
     gst_rate: float = Field(default=18, ge=0, le=100)
     delivery_fee: float = Field(default=0, ge=0)
     extra_fees: dict = Field(default_factory=dict)
-    payment_mode: str = Field(default="manual")
-    order_confirmation_mode: str = Field(default="manual")
+    payment_mode: Literal["unconfigured", "manual", "online"] = "manual"
+    order_confirmation_mode: Literal["unconfigured", "manual", "automatic"] = "manual"
     public_ordering_enabled: bool = False
     expense_categories: list[str] = Field(default_factory=list)
     role_permissions: dict = Field(default_factory=dict)
@@ -58,7 +61,7 @@ def public_settings(db: Session = Depends(get_db)):
     persisted = db.query(BusinessSetting).filter(BusinessSetting.key == "operational").first()
     saved = json.loads(persisted.value) if persisted else {}
     return {
-        "public_ordering_enabled": bool(saved.get("public_ordering_enabled", PUBLIC_ORDERING_ENABLED)),
+        "public_ordering_enabled": public_ordering_is_enabled(saved),
         "business_name": APP_NAME,
         "business_phone": saved.get("business_phone") or BUSINESS_PHONE or None,
         "business_email": saved.get("business_email") or BUSINESS_EMAIL or None,
@@ -82,6 +85,16 @@ def update_operational_settings(
     row = db.query(BusinessSetting).filter(BusinessSetting.key == key).first()
     existing = json.loads(row.value) if row else {}
     value = {**existing, **payload.model_dump(exclude_unset=True)}
+    if payload.public_ordering_enabled and not PUBLIC_ORDERING_ENABLED:
+        raise HTTPException(
+            status_code=409,
+            detail="Set PUBLIC_ORDERING_ENABLED=true in deployment configuration before enabling online orders.",
+        )
+    if payload.public_ordering_enabled and not public_ordering_is_enabled(value):
+        raise HTTPException(
+            status_code=409,
+            detail="Production ordering requires manual payment collection and manual order confirmation.",
+        )
     if row is None:
         row = BusinessSetting(key=key, value=json.dumps(value, sort_keys=True))
         db.add(row)
@@ -112,16 +125,19 @@ def operational_settings(
             "configured": bool(BUSINESS_PHONE or BUSINESS_EMAIL),
         },
         "ordering": {
-            "enabled": PUBLIC_ORDERING_ENABLED,
-            "confirmation_mode": ORDER_CONFIRMATION_MODE,
-            "payment_mode": PAYMENT_MODE,
+            "enabled": public_ordering_is_enabled(saved),
+            "confirmation_mode": saved.get("order_confirmation_mode", ORDER_CONFIRMATION_MODE),
+            "payment_mode": saved.get("payment_mode", PAYMENT_MODE),
             "currency": BUSINESS_CURRENCY or None,
         },
         "integrations": {
             "sms": {"provider": SMS_PROVIDER or None, "configured": SMS_CONFIGURED},
             "email": {"provider": "smtp", "configured": SMTP_CONFIGURED},
             "market_prices": {"source": MARKET_PRICE_SOURCE or None, "configured": bool(MARKET_PRICE_SOURCE)},
-            "monitoring": {"configured": bool(MONITORING_DSN), "active": False},
+            "monitoring": {
+                "configured": bool(MONITORING_DSN or MONITORING_WEBHOOK_URL),
+                "active": bool(MONITORING_WEBHOOK_URL),
+            },
         },
         "admin_verification": {
             "email": ADMIN_VERIFICATION_EMAIL,
@@ -154,14 +170,14 @@ def operational_settings(
             "privacy, cancellation, refund, and allergy policies",
             "final timezone and service-day cutoff",
         ],
-        "saved": saved,
+        "saved": {**saved, "public_ordering_enabled": public_ordering_is_enabled(saved)},
     }
     if saved:
         result["service_day"]["timezone"] = saved.get("timezone", result["service_day"]["timezone"])
         result["service_day"]["cutoff"] = saved.get("cutoff", result["service_day"]["cutoff"])
         result["business_contact"]["phone"] = saved.get("business_phone") or result["business_contact"]["phone"]
         result["business_contact"]["email"] = saved.get("business_email") or result["business_contact"]["email"]
-        result["ordering"]["enabled"] = saved.get("public_ordering_enabled", result["ordering"]["enabled"])
+        result["ordering"]["enabled"] = public_ordering_is_enabled(saved)
         result["ordering"]["confirmation_mode"] = saved.get("order_confirmation_mode", result["ordering"]["confirmation_mode"])
         result["ordering"]["payment_mode"] = saved.get("payment_mode", result["ordering"]["payment_mode"])
         result["expense_categories"] = saved.get("expense_categories", result["expense_categories"])

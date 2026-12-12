@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Support Tickets - Sri Annapoorani Veg Delight</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body class="app-body">
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="sidebar-brand"><img src="/logo.jpg" alt="Sri Annapoorani Veg Delight" /><div class="brand-copy"><small>Kitchen</small><strong>Sri Annapoorani Veg Delight</strong></div></div>
+        <nav class="sidebar-nav" aria-label="Main navigation">
+          <a class="nav-link" href="/pages/dashboard.html">Dashboard</a><a class="nav-link" href="/pages/orders.html">Orders</a>
+          <a class="nav-link" href="/pages/sales.html">Sales</a><a class="nav-link" href="/pages/reports.html">Reports</a>
+          <a class="nav-link active" href="/pages/tickets.html">Support tickets</a><a class="nav-link" href="/pages/settings.html">Settings</a>
+        </nav>
+      </aside>
+      <main class="content-panel">
+        <header class="topbar admin-topbar"><div class="topbar-title"><p class="page-kicker">Customer care</p><h1>Support tickets</h1></div><div class="topbar-actions"><span>Admin</span></div></header>
+        <div class="page-shell">
+          <div id="ticketAdminStatus" class="alert alert-info d-none" role="status"></div>
+          <section class="table-card mb-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+              <h2 class="h5 mb-0">Ticket queue</h2>
+              <div class="d-flex gap-2"><select id="ticketStatusFilter" class="form-select"><option value="">Unresolved tickets</option><option value="open">Open</option><option value="in_progress">In progress</option><option value="awaiting_feedback">Awaiting feedback</option><option value="closed">Closed history</option></select><button id="reloadTickets" class="btn btn-outline-primary" type="button">Refresh</button></div>
+            </div>
+            <div class="table-responsive"><table class="table align-middle"><thead><tr><th>Ticket / Date &amp; time</th><th>Customer</th><th>Order ID</th><th>Status</th></tr></thead><tbody id="adminTicketRows"><tr><td colspan="4">Loading tickets…</td></tr></tbody></table></div>
+            <div class="d-flex justify-content-between align-items-center mt-3">
+              <span id="ticketPageStatus" class="small text-muted" aria-live="polite"></span>
+              <div class="btn-group btn-group-sm" role="group" aria-label="Ticket pages">
+                <button id="ticketPreviousPage" class="btn btn-outline-secondary" type="button">Previous</button>
+                <button id="ticketNextPage" class="btn btn-outline-secondary" type="button">Next</button>
+              </div>
+            </div>
+          </section>
+          <section id="ticketDetail" class="table-card d-none"></section>
+        </div>
+      </main>
+    </div>
+    <script src="/js/api.js"></script>
+    <script src="/js/components.js"></script>
+    <script src="/js/tickets.js"></script>
+  </body>
+</html>

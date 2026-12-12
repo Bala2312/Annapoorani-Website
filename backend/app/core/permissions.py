@@ -33,6 +33,7 @@ ROLE_PERMISSIONS = {
         "notifications",
         "ai",
         "market",
+        "tickets",
     },
     Role.STAFF: {"dashboard", "menu", "orders", "notifications"},
     Role.CUSTOMER: {"menu", "orders", "notifications"},

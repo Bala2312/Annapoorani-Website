@@ -2,7 +2,7 @@
 
 ## Status
 
-**Not ready for public production ordering or deployment.** Menu prices, 18% GST, dated Tamil Nadu market pricing, EOD costing, and measured forecast validation are implemented. The configured local PostgreSQL database was backed up before applying the additive schema migration, and its initial real mandi refresh succeeded. Daily backup and mandi refresh tasks are registered locally, and a backup was also restored into a disposable PostgreSQL test database. Production deployment, production Redis, external alert delivery, and owner-dependent checkout integrations remain unverified or unconfigured.
+**Not ready for production deployment.** Public production ordering remains off by default and requires an explicit deployment opt-in, an enabled admin setting, and manual payment/order confirmation. Menu prices, GST, dated Tamil Nadu market pricing, EOD costing, and measured forecast validation are implemented. Production deployment, production Redis, external alert delivery, and owner-dependent checkout integrations remain unverified or unconfigured.
 
 ## Completed technical work
 
@@ -20,15 +20,18 @@
 - **Backup and recovery:** Daily Windows Task Scheduler tasks are registered for backup at 02:00 and mandi refresh at 11:00 local time. Backups go to `%LOCALAPPDATA%\AnnapooraniBackups` with 24-hour retention. A PostgreSQL backup was restored and checked in a loopback disposable test database, which was then removed. The tasks use the current Windows user with an interactive logon, so the user must be signed in.
 - **Monitoring:** Server errors, job failures, and successful operational job events use a vendor-neutral adapter with safe logging fallback. Configure `MONITORING_WEBHOOK_URL` and optionally `MONITORING_WEBHOOK_TOKEN` to deliver events to an owner-selected HTTPS endpoint; external delivery is not configured.
 - **Configuration:** Business timezone/cutoff, contact data, order confirmation/payment mode, expense categories, staff permissions, operational policies, Redis, backup settings, market-provider fallback, and monitoring are configurable. No external prices or business policies were fabricated. Public ordering defaults off in staging/production pending delivery, payment, confirmation, and refund policies.
+- **Customer operations:** Order notifications use a transactional outbox with retry scheduling; support replies work in the customer UI, new tickets alert staff in-app, and the admin ticket queue is paginated. Account exports include order/ticket details and account notifications; account deletion removes the user and linked outbox records while anonymizing historical orders.
+- **Account security gap:** Customers can change a known password, but there is no self-service forgotten-password recovery flow or administrator multi-factor authentication.
+- **Known release blocker:** A configured GST rate of `0` is accepted, but truthy fallbacks in checkout and order/invoice calculations replace it with `18`. Correct these fallbacks or reject zero GST consistently before relying on zero-rated orders.
 
 ## Validation and actual results
 
-- **Backend:** `pytest backend/tests -q` — **91 passed, 3 warnings**. Warnings are dependency/deprecation and Windows joblib CPU-detection warnings; pytest-asyncio also reports that its fixture loop scope is not explicitly configured.
+- **Backend:** `pytest backend/tests -q` — **107 passed, 2 warnings**. Remaining warnings are dependency deprecations.
 - **Security/readiness coverage:** Tests cover cookie sessions and CSRF, bearer compatibility, RBAC, production configuration guards, Redis limiter behavior/fail-closed behavior, liveness/readiness, missing/behind schema states, deployable security headers, backup retention/SQLite restore, and disposable PostgreSQL restore guards.
-- **Frontend syntax:** `node --check` passed for all **17 JavaScript files**.
+- **Frontend syntax:** `node --check` passed for every `frontend/js/*.js` file.
 - **Browser smoke test:** A fresh test-only server and SQLite database were used. All **18 tested public/admin page routes returned HTTP 200**. No same-origin HTTP errors, failed same-origin requests, page exceptions, or console errors were observed. Login established a working cookie session; the bearer token was absent from localStorage; an external redirect target fell back to the dashboard. The favicon resolved successfully, the cart indicator appeared on all five public pages, and a malicious-looking dish name rendered as text rather than injected markup.
 - **Market/EOD/forecast:** Focused tests cover per-quintal conversion, provider fallback, fixed GST, no duplicate SOP costing, missing-price profit suppression, and saved-forecast validation.
-- **Migrations and PostgreSQL:** PostgreSQL offline migration SQL generation passed; the new migration also upgraded a disposable SQLite schema from its parent revision. A full historical SQLite upgrade is blocked by an older migration that uses PostgreSQL-only `ALTER COLUMN ... TYPE`. A local PostgreSQL backup was restored and verified against the Alembic revision in a disposable test database, then that database was removed. Use a newly provisioned staging database for a live migration rehearsal.
+- **Migrations and PostgreSQL:** PostgreSQL offline SQL generation passed through the new `20261212_0006` outbox migration. A full historical SQLite upgrade is blocked by an older migration that uses PostgreSQL-only `ALTER COLUMN ... TYPE`. A local PostgreSQL backup was restored and verified against the Alembic revision in a disposable test database, then that database was removed. Use a newly provisioned staging database for a live migration rehearsal.
 - **Redis:** Redis server binaries/service were not available locally. Limiter atomicity and failure behavior were tested with fakes; no live Redis integration test was possible.
 - **Test isolation:** Backend tests now honor an explicitly supplied test database URL while keeping the test deployment mode, so verification can use a fresh `*_test.db` instead of reusing an existing test file.
 
@@ -46,7 +49,7 @@ Provide/approve these before production use; none were guessed:
 
 1. Hosting provider, deployment region, production domain, TLS/DNS ownership, and production database.
 2. Owner-provisioned Redis TLS URL and credentials for distributed rate limiting.
-3. Approved delivery fees, order confirmation process, payment method, cancellation/refund policy, and production checkout behavior. Menu prices and the requested 18% GST are implemented, but public production ordering remains disabled.
+3. Approved delivery fees, manual order-confirmation and payment-collection procedures, cancellation/refund policies, and checkout behavior. No payment gateway is included; public production ordering remains disabled until deployment and admin opt-ins are both set.
 4. Business phone and email destinations for contact enquiries and order communications.
 5. Twilio account SID, auth token, sender number, and approval to enable SMS.
 6. Optional data.gov.in fallback API key and resource ID; Dharun Mandi works as the primary source without a key.
@@ -61,7 +64,9 @@ Provide/approve these before production use; none were guessed:
 - Live Redis integration, Redis credentials, and deployment-specific reverse-proxy/network configuration.
 - External monitoring/error-alert delivery until an owner endpoint/token is configured.
 - Automated backup/mandi task execution beyond the locally verified backup/restore; task runs require the current user to be signed in.
-- Payment gateway, delivery fees, configured order confirmation, public production ordering, SMS, and business contact message routing.
+- Payment gateway (out of scope), production provider credentials, external admin alert delivery, and production order/notification scheduler configuration.
+- An operator-facing way to inspect and manually requeue notifications after they exhaust retries; exhausted records are monitored but remain failed.
+- Self-service forgotten-password recovery and administrator multi-factor authentication.
 - Final approved business policies and timezone/service-day cutoff.
 
 ## Safe release sequence
@@ -69,5 +74,5 @@ Provide/approve these before production use; none were guessed:
 1. Supply owner decisions and provision deployment secrets/services out of band.
 2. Run migrations and verify backup/restore on a newly provisioned disposable PostgreSQL staging database; confirm `/health/ready` reports the current Alembic revision and connected Redis.
 3. Configure and test confirmation/payment, delivery, customer policies, contact routing, staff permissions, and an owner-approved monitoring webhook. Review the installed local backup/mandi task schedules.
-4. Enable public ordering only after the production checkout and business rules are complete and end-to-end tested.
+4. Configure and verify SMTP and/or Twilio plus the scheduled notification retry job. Enable public ordering only after prices, policies, manual payment/confirmation, and production checkout are approved and end-to-end tested.
 5. Deploy only with owner approval. No deployment, purchase, subscription, external account connection, or production database operation was performed here.

@@ -24,7 +24,7 @@ class EmailService:
         )
 
     @staticmethod
-    def send_email(*, recipient: str, subject: str, body: str) -> None:
+    def send_email(*, recipient: str, subject: str, body: str, html_body: str | None = None) -> None:
         if not EmailService.is_configured():
             raise RuntimeError("SMTP email delivery is not configured.")
         message = EmailMessage()
@@ -32,6 +32,8 @@ class EmailService:
         message["To"] = recipient
         message["Subject"] = subject
         message.set_content(body)
+        if html_body:
+            message.add_alternative(html_body, subtype="html")
         if config.SMTP_USE_SSL:
             server = smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=15)
         else:

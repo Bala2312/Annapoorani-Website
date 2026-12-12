@@ -22,6 +22,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   let loadedMenuId = null;
   let draftOrder = null; // Stores items before creating order
   let lastLoadedOrders = []; // Cache of last loaded backend orders
+  const nextOrderStatuses = {
+    placed: ['preparing', 'cancelled'],
+    included_in_batch: ['preparing', 'cancelled'],
+    confirmed: ['preparing', 'cancelled'],
+    preparing: ['ready', 'cancelled'],
+    ready: ['out_for_delivery', 'delivered'],
+    out_for_delivery: ['delivered'],
+  };
 
   function escapeHtml(value = '') {
     return String(value).replace(/[&<>"']/g, (character) => ({
@@ -186,9 +194,21 @@ document.addEventListener('DOMContentLoaded', async () => {
             ${order.total_amount == null ? '' : `<div class="small"><strong>Order total (incl. GST): ₹${Number(order.total_amount).toFixed(2)}</strong></div>`}
             <small class="text-muted">Status: ${escapeHtml(order.confirmation_status || order.status)} · ${escapeHtml(order.status)}</small>
             ${order.refund_status && order.refund_status !== 'none' ? `<div class="small text-warning">Refund: ${escapeHtml(order.refund_status)}${order.refund_reason ? ` · ${escapeHtml(order.refund_reason)}` : ''}</div>` : ''}
-            ${order.status !== 'cancelled' && order.confirmation_status !== 'confirmed' && order.id !== 'draft'
+            ${['placed', 'included_in_batch'].includes(order.status) && order.id !== 'draft'
               ? `<button type="button" class="btn btn-sm btn-success mt-2" data-confirm-order="${Number(order.id)}">Confirm order</button>`
               : ''}
+            ${order.id !== 'draft' ? `<a class="btn btn-sm btn-outline-primary mt-2 ms-1" href="/api/orders/${Number(order.id)}/invoice" target="_blank" rel="noopener">Receipt</a>` : ''}
+            ${(nextOrderStatuses[order.status] || []).map((nextStatus) => `
+              <button type="button" class="btn btn-sm btn-outline-success mt-2 ms-1" data-order-lifecycle="${Number(order.id)}" data-next-status="${escapeHtml(nextStatus)}">Mark ${escapeHtml(nextStatus.replaceAll('_', ' '))}</button>
+            `).join('')}
+            ${order.id !== 'draft' ? `
+              <div class="d-flex gap-2 mt-2 flex-wrap">
+                <select class="form-select form-select-sm" style="max-width:145px" data-payment-status="${Number(order.id)}">
+                  ${['unpaid','paid','failed','refunded'].map((value) => `<option value="${value}" ${order.payment_status === value ? 'selected' : ''}>${value}</option>`).join('')}
+                </select>
+                <input class="form-control form-control-sm" style="max-width:180px" data-payment-reference="${Number(order.id)}" value="${escapeHtml(order.payment_reference || '')}" placeholder="Payment reference" />
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-save-payment="${Number(order.id)}">Save payment</button>
+              </div>` : ''}
             ${order.refund_status === 'requested'
               ? `<button type="button" class="btn btn-sm btn-warning mt-2 ms-1" data-approve-refund="${Number(order.id)}">Mark refunded</button><button type="button" class="btn btn-sm btn-outline-secondary mt-2 ms-1" data-reject-refund="${Number(order.id)}">Reject refund</button>`
               : ''}
@@ -208,6 +228,45 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to confirm order.'), 'error');
             button.disabled = false;
           }
+        });
+        orderListEl.querySelectorAll('[data-order-lifecycle]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+              const result = await window.api.apiRequest(`/orders/${encodeURIComponent(button.dataset.orderLifecycle)}/status`, {
+                method: 'POST',
+                body: JSON.stringify({ status: button.dataset.nextStatus }),
+              });
+              const delivery = Object.entries(result.notification_delivery || {}).map(([channel, state]) => `${channel}: ${state}`).join(', ');
+              if (delivery) window.ui.showToast(`Order updated; notifications — ${delivery}`, 'success');
+              await loadOrders();
+            } catch (error) {
+              window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to update order status.'), 'error');
+              button.disabled = false;
+            }
+          });
+        });
+        orderListEl.querySelectorAll('[data-save-payment]').forEach((button) => {
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            const orderId = button.dataset.savePayment;
+            try {
+              const result = await window.api.apiRequest(`/orders/${encodeURIComponent(orderId)}/payment`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  payment_status: orderListEl.querySelector(`[data-payment-status="${orderId}"]`).value,
+                  payment_provider: 'manual',
+                  payment_reference: orderListEl.querySelector(`[data-payment-reference="${orderId}"]`).value.trim(),
+                }),
+              });
+              const delivery = Object.entries(result.notification_delivery || {}).map(([channel, state]) => `${channel}: ${state}`).join(', ');
+              window.ui.showToast(delivery ? `Payment saved; notifications — ${delivery}` : 'Payment status saved.', 'success');
+              await loadOrders();
+            } catch (error) {
+              window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to save payment status.'), 'error');
+              button.disabled = false;
+            }
+          });
         });
       });
       orderListEl.querySelectorAll('[data-approve-refund]').forEach((button) => {

@@ -3,7 +3,7 @@
 ## Safety boundaries
 
 - Development and test use SQLite; production and staging use PostgreSQL.
-- Public ordering is disabled unless explicitly configured and payment/order policies are complete.
+- Public ordering is disabled by default. Deployable environments require the explicit `PUBLIC_ORDERING_ENABLED=true` deployment gate, the persisted admin setting, and manual payment and order-confirmation modes.
 - Deployable environments require a unique 32-character `SECRET_KEY`, explicit CORS/CSP origins, and Redis over `rediss://`.
 - Production or staging credentials belong in the deployment secret store, never in source or `.env`.
 - Docker Compose is a local development package and is not a production deployment.
@@ -22,6 +22,8 @@ Copy `.env.example` locally. Required deployable values include:
 - `REDIS_URL=rediss://<approved-tls-redis-host>/<database>`
 
 Optional integrations remain fail-safe: Twilio SMS, data.gov.in/Agmarknet fallback, and monitoring webhook.
+Set `BUSINESS_ADDRESS` and (only if applicable) `BUSINESS_GSTIN` in the deployment secret/config store so receipts show the owner-supplied legal business details.
+For production ordering, set `PUBLIC_ORDERING_ENABLED=true` only after prices, fees, business policies, and manual collection/confirmation procedures have been approved; then enable ordering in Admin Settings. The public settings endpoint and order API share this effective gate. Online payment and automatic confirmation are deliberately not enabled by this path.
 
 ## Gmail SMTP and official OTP setup
 
@@ -45,6 +47,8 @@ Optional integrations remain fail-safe: Twilio SMS, data.gov.in/Agmarknet fallba
    - `ADMIN_VERIFICATION_PHONE=+916369899411`
 
 Do not place SMTP app passwords or Twilio credentials in source control or `.env.example`.
+
+Order updates use the same SMTP and Twilio settings. Each message is persisted in the order outbox in the same transaction as the order change, then attempted immediately. The API reports `sent`, `queued`, `failed`, or `no_recipient`; retries use exponential backoff and the scheduled job below must run at least once per minute. Configure at least one provider before relying on delivery. Delivery is at-least-once: a process crash after provider acceptance but before the sent state is saved can cause a duplicate.
 
 ## Twilio setup for later
 
@@ -90,6 +94,26 @@ python -m app.ops.database_backup --restore-sqlite C:\Temp\AnnapooraniBackups\da
 PostgreSQL uses `pg_dump` and the guarded disposable restore tool. Restore targets must be loopback databases named `annapoorani_restore_test_<suffix>`.
 
 Windows operational Task Scheduler scripts are under `backend/scripts/`. They require the interactive Windows account to remain signed in.
+
+## Cloud mandi refresh schedule
+
+Run the existing one-shot job from a cloud scheduler or container-job service, not as an in-process timer in each API replica. The container command is:
+
+```text
+python -m app.ops.mandi_refresh_job
+```
+
+The Linux runner is `backend/scripts/run_mandi_refresh.sh`; Windows Task Scheduler uses `backend/scripts/run_mandi_refresh.ps1`. Schedule the cloud job once daily at the configured `MANDI_REFRESH_TIME` in `BUSINESS_TIMEZONE` (default 11:00 Asia/Kolkata). Configure the same private production database, mandi-provider values, production runtime settings, and monitoring webhook via the cloud secret manager. Do not copy production credentials into a workflow file. The job exits non-zero on provider/database failure and emits sanitized success/failure monitoring events, so the cloud scheduler can alert on failed executions. For Cloud Run, use a Cloud Run Job with this command and trigger it with Cloud Scheduler in the Asia/Kolkata timezone; for other providers, configure the equivalent scheduled container task.
+
+## Customer accounts, receipts, and support
+
+After applying migrations, customers can change passwords, verify a replacement email or phone using a fresh OTP, download account data, or request account deletion from Profile. The export includes account/profile/address data, order and refund/tax/fee/item details, support conversations and attachments, and account notifications. Deletion permanently removes the customer user row, profile, addresses, tickets and attachments, linked order notification outbox records, and anonymizes personal fields on linked historical orders while preserving order totals for business records.
+
+`/api/orders/mine/{order_id}/invoice` returns a private, printable HTML receipt for its owner; administrators can use `/api/orders/{order_id}/invoice`. Receipt totals use the GST rate and fees captured on that order. Configure the true legal business address and tax registration information before relying on the receipt for accounting or statutory purposes.
+
+Ticket images are private database attachments. Only JPEG, PNG, and WebP files are accepted (maximum four files, 5 MB each, 10 MB per message). Customers can create/reply to tickets and attach their own images. New tickets create in-app alerts for staff with ticket-management permission. The admin queue is paginated and loads conversation details on demand. Admins can reply and mark a ticket resolved; it remains open as `awaiting_feedback` until the customer submits a 1–5 rating and comment, at which point it closes.
+
+Order email/SMS updates are written to the database outbox in the same transaction as the order change, attempted immediately, and retried with exponential backoff. Schedule `python -m app.ops.order_notification_job` at least once per minute in the production scheduler to retry failed deliveries. Configure SMTP and/or Twilio before launch; exhausted deliveries are reported through the monitoring adapter.
 
 ## Redis
 

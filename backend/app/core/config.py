@@ -119,6 +119,8 @@ BUSINESS_TIMEZONE = os.getenv("BUSINESS_TIMEZONE", "Asia/Kolkata").strip()
 SERVICE_DAY_CUTOFF = os.getenv("SERVICE_DAY_CUTOFF", "00:00").strip()
 BUSINESS_PHONE = os.getenv("BUSINESS_PHONE", "").strip()
 BUSINESS_EMAIL = os.getenv("BUSINESS_EMAIL", "").strip()
+BUSINESS_ADDRESS = os.getenv("BUSINESS_ADDRESS", "").strip()
+BUSINESS_GSTIN = os.getenv("BUSINESS_GSTIN", "").strip()
 ADMIN_VERIFICATION_EMAIL = os.getenv(
     "ADMIN_VERIFICATION_EMAIL",
     "sriannapoorani.vegdelight@gmail.com",
@@ -210,7 +212,21 @@ PUBLIC_ORDERING_ENABLED = os.getenv(
     "PUBLIC_ORDERING_ENABLED",
     "true" if APP_ENV in {"development", "test"} else "false",
 ).strip().lower() == "true"
-PUBLIC_ORDERING_ENABLED = PUBLIC_ORDERING_ENABLED and APP_ENV in {"development", "test"}
+
+
+def public_ordering_is_enabled(settings: dict | None = None) -> bool:
+    if not PUBLIC_ORDERING_ENABLED:
+        return False
+    operational = settings or {}
+    default_setting = APP_ENV not in {"staging", "production"}
+    if not isinstance(operational, dict) or not operational.get("public_ordering_enabled", default_setting):
+        return False
+    if APP_ENV in {"staging", "production"}:
+        return (
+            operational.get("payment_mode", PAYMENT_MODE) == "manual"
+            and operational.get("order_confirmation_mode", ORDER_CONFIRMATION_MODE) == "manual"
+        )
+    return True
 
 if ORDER_CONFIRMATION_MODE not in {"unconfigured", "manual", "automatic"}:
     raise RuntimeError("ORDER_CONFIRMATION_MODE must be unconfigured, manual, or automatic.")
@@ -239,11 +255,6 @@ def validate_runtime_configuration() -> None:
             raise RuntimeError("Twilio SMS requires an account SID, auth token, and sender number.")
         if SMS_PROVIDER == "mock" or DEVELOPMENT_OTP_EXPOSE:
             raise RuntimeError("Mock SMS and development OTP disclosure are prohibited outside development.")
-        if os.getenv("PUBLIC_ORDERING_ENABLED", "").strip().lower() == "true":
-            raise RuntimeError(
-                "Public ordering cannot be enabled in production until real dish prices, taxes, delivery fees, "
-                "and payment/confirmation policies are implemented and configured."
-            )
         if RATE_LIMIT_BACKEND != "redis":
             raise RuntimeError("Deployable environments require Redis-backed distributed rate limiting.")
         if urlsplit(REDIS_URL).scheme != "rediss":

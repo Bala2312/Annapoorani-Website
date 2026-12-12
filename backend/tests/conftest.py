@@ -20,6 +20,7 @@ def clear_rate_limiters():
         otp_verify_phone_limiter,
     )
     from app.api.orders import public_order_limiter
+    from app.api.customer import contact_change_limiter
 
     limiters = (
         login_identifier_limiter,
@@ -29,6 +30,7 @@ def clear_rate_limiters():
         otp_verify_ip_limiter,
         otp_verify_phone_limiter,
         public_order_limiter,
+        contact_change_limiter,
     )
     for limiter in limiters:
         limiter.clear()
@@ -50,6 +52,7 @@ def db():
         from app.models.production import ProductionBatch, StockConsumption
         from app.models.reconciliation import ServiceReconciliation
         from app.models.order import OrderItem, Order
+        from app.models.order_notification import OrderNotificationOutbox
         from app.models.menu import DailyMenuItem, DailyMenu
         from app.models.dish import Dish, DishComponent
         from app.models.recipe import RecipeSOP
@@ -72,6 +75,7 @@ def db():
         from app.models.policy import PolicyDocument
         from app.models.role import Role
         from app.models.customer_profile import CustomerAddress, CustomerProfile
+        from app.models.support import SupportTicket, TicketAttachment, TicketMessage
         db.query(CustomerAddress).delete()
         db.query(CustomerProfile).delete()
 
@@ -81,6 +85,7 @@ def db():
         db.query(StockConsumption).delete()
         db.query(ProductionBatch).delete()
         db.query(OrderItem).delete()
+        db.query(OrderNotificationOutbox).delete()
         db.query(Order).delete()
         db.query(DailyMenuItem).delete()
         db.query(DailyMenu).delete()
@@ -88,6 +93,9 @@ def db():
         db.query(MandiPriceRecord).delete()
         db.query(MandiPriceSyncRun).delete()
         db.query(Notification).delete()
+        db.query(TicketAttachment).delete()
+        db.query(TicketMessage).delete()
+        db.query(SupportTicket).delete()
         db.query(ContactEnquiry).delete()
         db.query(EmailOTPChallenge).delete()
         db.query(PolicyDocument).delete()

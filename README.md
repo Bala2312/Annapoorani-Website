@@ -10,6 +10,7 @@ Implemented:
 - Persisted service-lock forecast recommendations and daily comparison against measured Chef Log results
 - Startup guards that permit destructive reset only for explicitly opted-in test SQLite, with no automatic demo-data seeding
 - HttpOnly cookie sessions, signed double-submit CSRF protection, bearer-token API compatibility, and retained RBAC checks
+- Customer order email/SMS status notifications, account contact re-verification, password changes, account export/deletion, printable order receipts, and customer-support tickets with private image attachments and feedback-gated closure
 - Content Security Policy, secure response headers, frontend output escaping, and a tracked favicon
 - Separate liveness and database-readiness endpoints, including production Alembic revision and Redis checks
 - Configurable public-order/login/OTP rate limits with an atomic Redis sliding-window backend for deployable environments
@@ -17,7 +18,7 @@ Implemented:
 - Vendor-neutral error monitoring with safe logging fallback and an optional HTTPS webhook adapter
 
 Not production-ready:
-- Public ordering stays disabled in staging/production. Delivery fees, payment processing, order confirmation, cancellation/refund policies, and production checkout workflows still require owner decisions and implementation.
+- Public ordering stays disabled by default in staging/production. It can be enabled only with the deployment opt-in, an enabled admin setting, and manual payment/order confirmation; fees and owner-approved checkout/refund policies still require configuration. No payment gateway is included.
 - Deployable environments require an owner-provisioned TLS Redis URL (`rediss://`); Redis outages fail rate-limited requests closed and cause readiness to fail.
 - Windows backup and mandi refresh tasks are installed locally; the backup uses `%LOCALAPPDATA%\AnnapooraniBackups` with 24-hour retention. PostgreSQL restore rehearsal still requires an accessible disposable database.
 - External webhook delivery requires an owner-provisioned HTTPS endpoint/token. SMS, payment, and customer-contact integrations remain unconfigured.
@@ -65,7 +66,7 @@ PostgreSQL migration SQL generation passed. The pricing/market migration was app
 - Sign in at `/pages/login.html`, then define an inventory-backed SOP for each dish in the SOP page.
 - In Orders, select dishes with SOPs, set each customer price, and choose **Open service**. Customers can add items and place guest orders from the public Menu and Checkout pages without creating a staff account.
 - Choose **Lock Service** to stop new orders. The admin Orders page then shows the SOP-based ingredient pull list, current available stock, recommended use, shortages, and whether predictions use historical/trained ML corrections or the deterministic SOP baseline.
-- Local development checkout shows the configured menu price plus 18% GST and creates an unconfirmed, uncharged order request. It does not collect payment or imply order confirmation. Production/staging order submission is disabled.
+- Local development checkout shows configured pricing and creates an unconfirmed, uncharged order request. It does not collect payment or imply order confirmation. Production/staging submissions remain disabled until `PUBLIC_ORDERING_ENABLED=true`, the admin ordering setting is enabled, and both payment and order-confirmation modes are `manual`; the public settings display and API enforce the same effective gate.
 
 ### Health checks
 
@@ -124,6 +125,13 @@ The first-party frontend authenticates with an HttpOnly, SameSite=Lax session co
 - `GET /api/reports/weekly`
 - `GET /api/reports/forecast`
 - `GET /api/reports/purchase-recommendations`
+- `GET /api/orders/mine/{order_id}/invoice`
+- `POST /api/customer/account/password`
+- `POST /api/customer/account/email/request` / `POST /api/customer/account/email/confirm`
+- `POST /api/customer/account/phone/request` / `POST /api/customer/account/phone/confirm`
+- `GET /api/customer/account/export` / `DELETE /api/customer/account`
+- `POST /api/support/tickets` / `GET /api/support/tickets/mine`
+- `GET /api/support/tickets` / `POST /api/support/tickets/{ticket_id}/resolve` (ticket permission)
 
 ## Frontend pages
 
@@ -135,6 +143,8 @@ The first-party frontend authenticates with an HttpOnly, SameSite=Lax session co
 - Chef Log
 - Reports
 - Settings
+- Customer Profile, Orders, and Support
+- Admin Support Tickets
 
 ## AI architecture
 
@@ -151,6 +161,8 @@ The project uses a deterministic SOP/BOM baseline and a simple learning layer on
 - Docker Compose is available only as a local development package; production uses a provisioned PostgreSQL database and `rediss://` Redis URL.
 - Contact enquiries are stored securely in the database for authorized review; no email or SMS integration is required.
 - Contact email delivery uses Gmail SMTP when configured. Official verification codes are sent to `sriannapoorani.vegdelight@gmail.com`; the official phone is `+91 63698 99411`.
+- Order status email and SMS use the configured Gmail SMTP/Twilio adapters. Set `BUSINESS_ADDRESS` and, where applicable, `BUSINESS_GSTIN` to complete receipt business details. Receipts are printable HTML that customers can save as PDF; the system does not claim a GST tax invoice unless the business supplies its applicable registration details.
+- Customer support is available to registered customers at `/pages/support.html`; new tickets alert staff in-app, and admins manage a paginated queue at `/pages/tickets.html`. A ticket enters `awaiting_feedback` when resolved and becomes `closed` only after customer feedback is submitted.
 - See [DEPLOYMENT.md](./DEPLOYMENT.md) for migration, rollback, backup/restore, and Redis guidance.
 
 ## Validation

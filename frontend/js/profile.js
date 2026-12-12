@@ -126,5 +126,120 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.querySelector('#addressLabel').value = 'Home';
   });
 
+  document.querySelector('#passwordChangeForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await window.api.apiRequest('/customer/account/password', {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: document.querySelector('#currentPassword').value,
+          new_password: document.querySelector('#newPassword').value,
+        }),
+      });
+      setStatus('Password changed. Sign in again with your new password.', 'success');
+      localStorage.removeItem('ck_user');
+      window.setTimeout(() => { window.location.href = '/pages/login.html'; }, 1200);
+    } catch (error) {
+      setStatus(window.ui.sanitizeUserError(error, 'Unable to change password.'), 'danger');
+    }
+  });
+
+  document.querySelector('#sendEmailCode').addEventListener('click', async () => {
+    try {
+      const email = document.querySelector('#newEmail').value.trim();
+      const result = await window.api.apiRequest('/customer/account/email/request', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      });
+      setStatus(result.message || 'Email verification code sent.', 'success');
+    } catch (error) {
+      setStatus(window.ui.sanitizeUserError(error, 'Unable to send email verification code.'), 'danger');
+    }
+  });
+
+  document.querySelector('#emailChangeForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const email = document.querySelector('#newEmail').value.trim();
+      await window.api.apiRequest('/customer/account/email/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ email, otp: document.querySelector('#emailCode').value.trim() }),
+      });
+      setStatus('Email verified and updated.', 'success');
+      document.querySelector('#emailCode').value = '';
+      await loadProfile();
+    } catch (error) {
+      setStatus(window.ui.sanitizeUserError(error, 'Unable to verify the new email.'), 'danger');
+    }
+  });
+
+  document.querySelector('#sendPhoneCode').addEventListener('click', async () => {
+    try {
+      const phone = document.querySelector('#newPhone').value.trim();
+      const result = await window.api.apiRequest('/customer/account/phone/request', {
+        method: 'POST',
+        body: JSON.stringify({ phone }),
+      });
+      setStatus(result.message || 'SMS verification code sent.', 'success');
+    } catch (error) {
+      setStatus(window.ui.sanitizeUserError(error, 'Unable to send SMS verification code.'), 'danger');
+    }
+  });
+
+  document.querySelector('#phoneChangeForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      const phone = document.querySelector('#newPhone').value.trim();
+      await window.api.apiRequest('/customer/account/phone/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ phone, otp: document.querySelector('#phoneCode').value.trim() }),
+      });
+      setStatus('Phone verified and updated.', 'success');
+      document.querySelector('#phoneCode').value = '';
+      await loadProfile();
+    } catch (error) {
+      setStatus(window.ui.sanitizeUserError(error, 'Unable to verify the new phone.'), 'danger');
+    }
+  });
+
+  document.querySelector('#exportAccountData').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const data = await window.api.apiRequest('/customer/account/export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `annapoorani-account-export-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setStatus('Your account data export has been downloaded.', 'success');
+    } catch (error) {
+      setStatus(window.ui.sanitizeUserError(error, 'Unable to export account data.'), 'danger');
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  document.querySelector('#deleteAccountForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!confirm('Permanently remove your customer profile and support tickets?')) return;
+    try {
+      await window.api.apiRequest('/customer/account', {
+        method: 'DELETE',
+        body: JSON.stringify({
+          current_password: document.querySelector('#deletePassword').value,
+          confirmation: document.querySelector('#deleteConfirmation').value,
+        }),
+      });
+      localStorage.removeItem('ck_user');
+      alert('Your account has been deleted.');
+      window.location.href = '/pages/login.html';
+    } catch (error) {
+      setStatus(window.ui.sanitizeUserError(error, 'Unable to delete your account.'), 'danger');
+    }
+  });
+
   await loadProfile();
 });

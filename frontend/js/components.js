@@ -104,7 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   const rolePermissions = {
     admin: new Set(['*']),
-    manager: new Set(['dashboard','inventory','purchases','sop','menu','orders','production','chef_log','reconciliation','reports','settings','stock_master','contact','notifications']),
+    manager: new Set(['dashboard','inventory','purchases','sop','menu','orders','production','chef_log','reconciliation','reports','settings','stock_master','contact','notifications','tickets']),
     staff: new Set(['dashboard','menu','orders','notifications']),
     chef: new Set(['dashboard','chef_log','production','reports','menu','orders','notifications']),
     customer: new Set(['menu','orders','notifications']),
@@ -118,6 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
       : href.includes('policies') ? 'settings'
       : href.includes('prices') ? 'settings'
       : href.includes('sales') ? 'orders'
+      : href.includes('tickets') ? 'tickets'
       : href.includes('inventory') ? 'inventory'
       : href.includes('sop') ? 'sop'
       : href.includes('orders') ? 'orders'
