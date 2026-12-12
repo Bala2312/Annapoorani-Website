@@ -31,6 +31,7 @@ const FALLBACK_DISHES = [
 
 let cart = [];
 let currentMenuLocked = false;
+let recommendedDishNames = new Set();
 
 try {
   const storedCart = JSON.parse(localStorage.getItem('annapooraniCart') || '[]');
@@ -106,12 +107,14 @@ function renderMenuGrid(items = []) {
     const category = dish.menu_label || '';
     const price = Number(dish.unit_price);
     const hasPrice = Number.isFinite(price) && price > 0;
+    const isRecommended = recommendedDishNames.has(normalizeDishName(dishName));
 
     return `
       <article class="food-card">
         <img src="${escapeHtml(image)}" alt="${escapeHtml(dishName)}" />
         <div class="food-card-body">
           ${category ? `<div class="category-pill">${escapeHtml(category)}</div>` : ''}
+          ${isRecommended ? '<div class="category-pill" style="margin-left:0.35rem;background:#fff7d6;color:#7a5b12;">Recommended for you</div>' : ''}
           <h3 class="food-card-title">${escapeHtml(dishName)}</h3>
           <p class="food-card-copy">${description}</p>
           <div class="food-card-meta">
@@ -143,15 +146,20 @@ async function initializeMenu() {
   try {
     const menuData = await window.api.apiRequest('/menu/today');
     let allergyWarnings = {};
+    let favoriteNames = [];
     try {
       const profile = JSON.parse(localStorage.getItem('ck_user') || '{}');
       if (profile.role === 'customer') {
         const warningData = await window.api.apiRequest('/customer/allergy-warnings');
         allergyWarnings = warningData.warnings || {};
+        const profileData = await window.api.apiRequest('/customer/profile');
+        favoriteNames = (profileData.profile?.favorite_dishes || []).map(normalizeDishName);
       }
     } catch (error) {
       allergyWarnings = {};
+      favoriteNames = [];
     }
+    recommendedDishNames = new Set(favoriteNames);
     const items = (menuData.menu || []).map((item) => ({
       dish_id: item.dish_id,
       dish_name: item.dish_name,
