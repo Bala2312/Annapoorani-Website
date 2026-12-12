@@ -23,6 +23,7 @@ class StockItemCreate(StockItemBase):
     pass
 
 class StockItemUpdate(BaseModel):
+    code: Optional[str] = Field(None, min_length=1, max_length=50)
     name: Optional[str] = Field(None, min_length=1, max_length=150)
     category: Optional[str] = Field(None, min_length=1, max_length=80)
     unit: Optional[str] = Field(None, min_length=1, max_length=50)
@@ -80,12 +81,10 @@ def update_stock_item(
         "is_active": item.is_active
     }
     
-    # If code is being updated, check for uniqueness
-    if item_update.code is not None and item_update.code != stock_code:
-        existing = db.query(Ingredient).filter(Ingredient.code == item_update.code).first()
-        if existing:
-            raise HTTPException(status_code=400, detail="Stock code already exists")
-        item.code = item_update.code
+    # Stock IDs are immutable identifiers.  Reject attempts to change a code
+    # instead of silently accepting a payload that would split references.
+    if item_update.code is not None and item_update.code.strip() != stock_code:
+        raise HTTPException(status_code=400, detail="Stock ID cannot be changed")
     
     if item_update.name is not None:
         item.name = item_update.name
@@ -97,9 +96,6 @@ def update_stock_item(
         item.market_commodity = item_update.market_commodity.strip()
     if item_update.is_active is not None:
         item.is_active = item_update.is_active
-    
-    db.commit()
-    db.refresh(item)
     
     # Audit log
     new_values = {
@@ -120,6 +116,10 @@ def update_stock_item(
             actor_user_id=current_user.id,
             details={"changed_fields": changed_fields}
         )
-        # Note: The owning service (this endpoint) will commit; the audit service flushed earlier, commit persists.
-    
+    try:
+        db.commit()
+        db.refresh(item)
+    except Exception:
+        db.rollback()
+        raise
     return item

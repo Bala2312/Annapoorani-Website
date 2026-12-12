@@ -39,7 +39,7 @@
               <span class="section-kicker">Get in touch</span>
               <h1 class="section-heading">Plan your next meal or celebration</h1>
               <p class="muted-copy mb-4">Share your request and our kitchen team will follow up with the right assistance.</p>
-              <form>
+              <form id="contactEnquiryForm">
                 <div class="row g-3">
                   <div class="col-md-6">
                     <label class="field-label" for="name">Name</label>
@@ -65,8 +65,15 @@
                     <label class="field-label" for="message">Message</label>
                     <textarea id="message" class="form-control" rows="5" placeholder="Tell us about your requirement"></textarea>
                   </div>
+                  <div class="col-12 d-none" aria-hidden="true">
+                    <label for="website_url">Leave this field empty</label>
+                    <input type="text" id="website_url" autocomplete="off" tabindex="-1" />
+                  </div>
                   <div class="col-12">
                     <button type="submit" class="btn btn-primary">Send enquiry</button>
+                  </div>
+                  <div class="col-12">
+                    <div id="contactEnquiryStatus" class="alert alert-info d-none" role="status" aria-live="polite"></div>
                   </div>
                 </div>
               </form>
@@ -91,6 +98,7 @@
             <a href="/about.html">About</a>
             <a href="/menu.html">Menu</a>
             <a href="/contact.html">Contact</a>
+            <a href="/policies.html">Policies</a>
           </div>
         </div>
       </div>
@@ -99,7 +107,8 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/js/api.js"></script>
     <script src="/js/components.js"></script>
-    <script src="/js/menu.js"></script>
+    <script src="/js/public-navigation.js"></script>
+    <script src="/js/contact.js"></script>
     <script src="/js/site.js"></script>
   </body>
 </html>

@@ -4,7 +4,9 @@ const CHECKOUT_DISHES = [
   { name: 'Pongal', image: '/assets/images/dishes/PONGAL.jpg' },
   { name: 'Parotta', image: '/assets/images/dishes/PAROTTA.jpg' },
 ];
-const GST_RATE = 0.18;
+let GST_RATE = 0.18;
+let DELIVERY_FEE = 0;
+let EXTRA_FEES = {};
 
 function formatRupees(value) {
   return `₹${Number(value).toFixed(2)}`;
@@ -35,6 +37,8 @@ function renderCheckoutItems(items, menuItems) {
   const subtotalEl = document.querySelector('#checkoutSubtotal');
   const gstEl = document.querySelector('#checkoutGst');
   const grandTotalEl = document.querySelector('#checkoutGrandTotal');
+  const feesEl = document.querySelector('#checkoutFees');
+  const gstLabel = document.querySelector('#gstLabel');
   const totalQuantity = items.reduce((sum, item) => sum + Number(item.quantity), 0);
 
   summaryCount.textContent = `${totalQuantity} ${totalQuantity === 1 ? 'item' : 'items'}`;
@@ -43,6 +47,7 @@ function renderCheckoutItems(items, menuItems) {
     subtotalEl.textContent = formatRupees(0);
     gstEl.textContent = formatRupees(0);
     grandTotalEl.textContent = formatRupees(0);
+    if (feesEl) feesEl.textContent = formatRupees(0);
     return;
   }
 
@@ -69,9 +74,15 @@ function renderCheckoutItems(items, menuItems) {
 
   subtotal = Math.round((subtotal + Number.EPSILON) * 100) / 100;
   const gst = Math.round((subtotal * GST_RATE + Number.EPSILON) * 100) / 100;
+  const extraFeeTotal = Math.round((
+    DELIVERY_FEE
+    + Number(EXTRA_FEES.packing_fee || 0)
+    + Number(EXTRA_FEES.service_fee || 0)
+  ) * 100 + Number.EPSILON) / 100;
   subtotalEl.textContent = formatRupees(subtotal);
   gstEl.textContent = formatRupees(gst);
-  grandTotalEl.textContent = formatRupees(subtotal + gst);
+  grandTotalEl.textContent = formatRupees(subtotal + gst + extraFeeTotal);
+  if (feesEl) feesEl.textContent = formatRupees(extraFeeTotal);
   return pricesReady;
 }
 
@@ -87,6 +98,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const nameInput = document.querySelector('#checkoutName');
   const phoneInput = document.querySelector('#checkoutPhone');
   const notesInput = document.querySelector('#checkoutNotes');
+  const addressInput = document.querySelector('#checkoutAddress');
+  const policyAcceptedInput = document.querySelector('#checkoutPolicyAccepted');
   const honeypotInput = document.querySelector('#checkoutWebsite');
   const submitButton = document.querySelector('#placeOrderButton');
   const cart = getCheckoutCart();
@@ -99,6 +112,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const settings = await window.api.apiRequest('/settings/public');
     publicOrderingEnabled = settings.public_ordering_enabled === true;
+    GST_RATE = Number(settings.gst_rate || 18) / 100;
+    DELIVERY_FEE = Number(settings.delivery_fee || 0);
+    EXTRA_FEES = settings.extra_fees || {};
+    if (gstLabel) gstLabel.textContent = `GST (${Number(settings.gst_rate || 18).toFixed(2).replace(/\.?0+$/, '')}%)`;
   } catch (error) {
     console.error('Unable to load public ordering configuration', error);
     showCheckoutNotice(window.ui.sanitizeUserError(error, 'Ordering configuration is unavailable. Orders cannot be submitted.'));
@@ -136,6 +153,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (!customerName || !phone) {
       showCheckoutNotice('Enter your name and mobile number to continue.');
+      return;
+    }
+    if (!policyAcceptedInput || !policyAcceptedInput.checked) {
+      showCheckoutNotice('Accept the published policies before placing an order.');
       return;
     }
     submitButton.disabled = true;
@@ -180,6 +201,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           customer_phone: phone,
           website_url: honeypotInput.value,
           notes: noteParts.join(' | '),
+          delivery_address: addressInput ? addressInput.value.trim() : '',
+          policy_accepted: policyAcceptedInput ? policyAcceptedInput.checked : false,
           items: cart.map((item) => ({ dish_id: Number(item.dishId), quantity: Number(item.quantity), notes: '' })),
         }),
       });
@@ -204,6 +227,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       nameInput.value = savedDetails.customerName || nameInput.value;
       phoneInput.value = savedDetails.phone || '';
       notesInput.value = savedDetails.notes || '';
+      if (addressInput) addressInput.value = savedDetails.deliveryAddress || '';
       localStorage.removeItem('annapooraniCheckoutDetails');
     }
   } catch (error) {

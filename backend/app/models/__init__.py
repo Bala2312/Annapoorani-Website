@@ -6,18 +6,22 @@ from app.models.ingredient import Ingredient
 from app.models.inventory import InventoryMovement, MarketPrice, StockBatch
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.notification import Notification
+from app.models.contact import ContactEnquiry
+from app.models.business_config import BusinessSetting
+from app.models.policy import PolicyDocument
 from app.models.order import Order, OrderItem
 from app.models.production import ProductionBatch
 from app.models.recipe import RecipeSOP
 from app.models.reconciliation import ServiceReconciliation
 from app.models.role import Role
-from app.models.user import AuthThrottle, OTPChallenge, User
+from app.models.user import AuthThrottle, EmailOTPChallenge, OTPChallenge, User
 from app.models.yield_log import WasteDecomposition, YieldEntry
 
 __all__ = [
     "Role",
     "User",
     "OTPChallenge",
+    "EmailOTPChallenge",
     "AuthThrottle",
     "Ingredient",
     "Dish",
@@ -41,4 +45,7 @@ __all__ = [
     "DailySummary",
     "AuditLog",
     "Notification",
+    "ContactEnquiry",
+    "BusinessSetting",
+    "PolicyDocument",
 ]

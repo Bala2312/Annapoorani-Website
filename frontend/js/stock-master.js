@@ -103,7 +103,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     try {
       const payload = {
-        code: newCode,
         name: newName,
         category: newCategory,
         unit: newUnit,

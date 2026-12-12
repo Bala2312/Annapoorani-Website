@@ -22,7 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (form) form.classList.toggle('d-none', showSignup);
     if (signupForm) signupForm.classList.toggle('d-none', !showSignup);
     if (authTitle) authTitle.textContent = showSignup ? 'Create account' : 'Welcome back';
-    if (authSubtitle) authSubtitle.textContent = showSignup ? 'Register for kitchen access' : 'Kitchen operations access';
+    if (authSubtitle) authSubtitle.textContent = showSignup ? 'Create a customer account' : 'Customer or provisioned kitchen access';
     if (toggleButton) toggleButton.textContent = showSignup ? 'Login' : 'Sign Up';
     setStatus(statusEl, '');
     setStatus(signupStatusEl, '');
@@ -62,7 +62,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (result && result.access_token) {
           window.api.setAuthToken(result.access_token);
           localStorage.setItem('ck_user', JSON.stringify(result.user || { username }));
-          const redirectPath = window.api.getRedirectAfterLogin('/pages/dashboard.html');
+          const defaultRedirect = result.user?.role === 'customer' ? '/menu.html' : '/pages/dashboard.html';
+          const redirectPath = window.api.getRedirectAfterLogin(defaultRedirect);
           localStorage.removeItem('redirect_after_login');
           window.ui.showToast('Signed in successfully.', 'success');
           window.location.href = redirectPath;
@@ -136,8 +137,13 @@ document.addEventListener('DOMContentLoaded', () => {
         setStatus(signupStatusEl, 'Please complete all sign-up fields.', 'warning');
         return;
       }
-      if (password.length < 8) {
-        setStatus(signupStatusEl, 'Password must be at least 8 characters long.', 'warning');
+      if (
+        password.length < 12
+        || !/[A-Z]/.test(password)
+        || !/[a-z]/.test(password)
+        || !/\d/.test(password)
+      ) {
+        setStatus(signupStatusEl, 'Password must be at least 12 characters and include upper-case, lower-case, and a number.', 'warning');
         return;
       }
       if (!email.includes('@')) {
@@ -165,6 +171,7 @@ document.addEventListener('DOMContentLoaded', () => {
             email,
             password,
             otp,
+            account_type: 'customer',
           }),
         });
 

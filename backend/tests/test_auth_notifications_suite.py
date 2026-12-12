@@ -68,6 +68,23 @@ def test_signup_validation_requires_valid_fields(client):
     assert response.status_code == 422
 
 
+def test_public_signup_cannot_create_staff_or_admin(client):
+    for account_type in ("staff", "admin"):
+        response = client.post(
+            "/api/auth/register",
+            json={
+                "full_name": "Blocked Account",
+                "username": f"blocked-{account_type}",
+                "mobile_number": "+15550000999",
+                "email": f"blocked-{account_type}@example.com",
+                "password": "StrongPass!123",
+                "otp": "123456",
+                "account_type": account_type,
+            },
+        )
+        assert response.status_code == 403
+
+
 def test_duplicate_user_is_rejected(client, clean_db):
     role = Role(name="staff", description="Staff")
     clean_db.add(role)
@@ -117,9 +134,11 @@ def test_otp_verification_flow_allows_account_activation(client, clean_db):
             "password": "StrongPass!123",
             "username": "newuser",
             "otp": otp,
+            "account_type": "customer",
         },
     )
     assert signup.status_code == 200, signup.text
+    assert signup.json()["user"]["role"] == "customer"
 
 
 def test_notification_api_returns_current_users_notifications(client, clean_db):

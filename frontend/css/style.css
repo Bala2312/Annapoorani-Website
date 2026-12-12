@@ -702,6 +702,7 @@ p {
 
 .sidebar {
   width: 260px;
+  flex: 0 0 260px;
   background: linear-gradient(180deg, var(--primary-green-deep) 0%, var(--primary-green) 100%);
   color: #edf5f0;
   border-right: 1px solid rgba(255, 255, 255, 0.08);
@@ -712,6 +713,7 @@ p {
   display: flex;
   flex-direction: column;
   box-shadow: inset -1px 0 0 rgba(255,255,255,0.04);
+  overflow-y: auto;
 }
 
 .sidebar-brand {
@@ -758,9 +760,14 @@ p {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  padding-bottom: 1rem;
+  width: 100%;
+  margin: 0;
 }
 
 .nav-link {
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.7rem;
@@ -795,6 +802,7 @@ p {
   margin-top: auto;
   padding-top: 18px;
   border-top: 1px solid rgba(255,255,255,0.1);
+  flex-shrink: 0;
 }
 
 .user-chip {
@@ -1210,6 +1218,54 @@ textarea {
 
 .form-check-input:active {
   transform: scale(0.95);
+}
+
+/* Settings-page-only visual adjustments */
+.settings-page .sidebar {
+  position: relative;
+  height: auto;
+  min-height: 100%;
+  align-self: stretch;
+  overflow-y: visible;
+}
+
+.settings-page #settingPublicOrdering.form-check-input {
+  width: 18px !important;
+  height: 9px !important;
+  min-height: 9px !important;
+  transform: scaleY(0.5) !important;
+  transform-origin: left center;
+}
+
+.settings-page.app-shell {
+  position: relative;
+  align-items: stretch;
+}
+
+.settings-page .sidebar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  height: 100%;
+  min-height: 100vh;
+  overflow-y: visible;
+}
+
+.settings-page .content-panel {
+  margin-left: 260px;
+}
+
+@media (max-width: 991px) {
+  .settings-page .sidebar {
+    position: static;
+    width: 100%;
+    height: auto;
+  }
+
+  .settings-page .content-panel {
+    margin-left: 0;
+  }
 }
 
 @keyframes checkmark {

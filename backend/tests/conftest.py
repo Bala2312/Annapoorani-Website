@@ -66,6 +66,10 @@ def db():
             ModelUpdateLog,
         )
         from app.models.user import User
+        from app.models.contact import ContactEnquiry
+        from app.models.user import EmailOTPChallenge
+        from app.models.business_config import BusinessSetting
+        from app.models.policy import PolicyDocument
         from app.models.role import Role
 
         db.query(WasteDecomposition).delete()
@@ -81,6 +85,10 @@ def db():
         db.query(MandiPriceRecord).delete()
         db.query(MandiPriceSyncRun).delete()
         db.query(Notification).delete()
+        db.query(ContactEnquiry).delete()
+        db.query(EmailOTPChallenge).delete()
+        db.query(PolicyDocument).delete()
+        db.query(BusinessSetting).delete()
         db.query(AuditLog).delete()
         db.query(DailySummary).delete()
         db.query(IngredientLearningSignal).delete()

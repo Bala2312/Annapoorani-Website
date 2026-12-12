@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -18,6 +18,16 @@ class Order(Base):
     customer_name: Mapped[str] = mapped_column(String(150), default="")
     customer_phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     notes: Mapped[str] = mapped_column(String(255), default="")
+    delivery_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    delivery_fee: Mapped[float] = mapped_column(Numeric(10, 2), default=0.0, nullable=False)
+    payment_status: Mapped[str] = mapped_column(String(50), default="unpaid", nullable=False)
+    payment_provider: Mapped[str] = mapped_column(String(50), default="manual", nullable=False)
+    payment_reference: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    refund_status: Mapped[str] = mapped_column(String(50), default="none", nullable=False)
+    refund_amount: Mapped[float] = mapped_column(Numeric(10, 2), default=0.0, nullable=False)
+    confirmation_status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     daily_menu: Mapped["DailyMenu"] = relationship(back_populates="orders")
     user: Mapped["User"] = relationship(back_populates="orders")

@@ -28,6 +28,8 @@ else:
         "DATABASE_URL",
         "sqlite:///./cloud_kitchen_dev.db" if APP_ENV == "development" else "",
     )
+if DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len("postgresql://"):]
 def validate_test_startup(app_env: str, deployment_env: str, database_url: str, reset_enabled: bool) -> None:
     if app_env != "test":
         return
@@ -95,6 +97,14 @@ SMS_PROVIDER = os.getenv("SMS_PROVIDER", "mock" if APP_ENV == "test" else "").st
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
 TWILIO_PHONE_NUMBER = os.getenv("TWILIO_PHONE_NUMBER", "").strip()
+
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USERNAME = os.getenv("SMTP_USERNAME", "").strip()
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").strip()
+SMTP_FROM = os.getenv("SMTP_FROM", "").strip()
+SMTP_USE_SSL = os.getenv("SMTP_USE_SSL", "false").strip().lower() == "true"
+SMTP_CONFIGURED = bool(SMTP_HOST and SMTP_USERNAME and SMTP_PASSWORD and SMTP_FROM)
 SMS_CONFIGURED = SMS_PROVIDER == "twilio" and all(
     (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER)
 )
@@ -109,6 +119,14 @@ BUSINESS_TIMEZONE = os.getenv("BUSINESS_TIMEZONE", "Asia/Kolkata").strip()
 SERVICE_DAY_CUTOFF = os.getenv("SERVICE_DAY_CUTOFF", "00:00").strip()
 BUSINESS_PHONE = os.getenv("BUSINESS_PHONE", "").strip()
 BUSINESS_EMAIL = os.getenv("BUSINESS_EMAIL", "").strip()
+ADMIN_VERIFICATION_EMAIL = os.getenv(
+    "ADMIN_VERIFICATION_EMAIL",
+    "sriannapoorani.vegdelight@gmail.com",
+).strip().lower()
+ADMIN_VERIFICATION_PHONE = os.getenv(
+    "ADMIN_VERIFICATION_PHONE",
+    "+916369899411",
+).strip()
 ORDER_CONFIRMATION_MODE = os.getenv("ORDER_CONFIRMATION_MODE", "unconfigured").strip().lower()
 PAYMENT_MODE = os.getenv("PAYMENT_MODE", "unconfigured").strip().lower()
 MARKET_PRICE_SOURCE = os.getenv("MARKET_PRICE_SOURCE", "").strip()

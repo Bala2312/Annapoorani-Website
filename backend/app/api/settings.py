@@ -1,4 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+import json
+from datetime import datetime, timezone
 
 from app.core.config import (
     ALLOW_STAFF_REGISTRATION,
@@ -18,29 +22,85 @@ from app.core.config import (
     SERVICE_DAY_CUTOFF,
     SMS_CONFIGURED,
     SMS_PROVIDER,
+    SMTP_CONFIGURED,
+    ADMIN_VERIFICATION_EMAIL,
+    ADMIN_VERIFICATION_PHONE,
 )
 from app.core.permissions import ROLE_PERMISSIONS
 from app.core.security import require_permission
+from app.db.session import get_db
+from app.models.business_config import BusinessSetting
+from app.core.security import get_current_user
+from app.models.user import User
 
 router = APIRouter()
 
 
+class SettingsUpdate(BaseModel):
+    timezone: str = Field(default="Asia/Kolkata", max_length=80)
+    cutoff: str = Field(default="00:00", pattern=r"(?:[01]\d|2[0-3]):[0-5]\d")
+    business_phone: str = Field(default="", max_length=30)
+    business_email: str = Field(default="", max_length=255)
+    gst_rate: float = Field(default=18, ge=0, le=100)
+    delivery_fee: float = Field(default=0, ge=0)
+    extra_fees: dict = Field(default_factory=dict)
+    payment_mode: str = Field(default="manual")
+    order_confirmation_mode: str = Field(default="manual")
+    public_ordering_enabled: bool = False
+    expense_categories: list[str] = Field(default_factory=list)
+    role_permissions: dict = Field(default_factory=dict)
+    domain: str = Field(default="", max_length=255)
+    hosting_region: str = Field(default="", max_length=100)
+
+
 @router.get("/public")
-def public_settings():
+def public_settings(db: Session = Depends(get_db)):
+    persisted = db.query(BusinessSetting).filter(BusinessSetting.key == "operational").first()
+    saved = json.loads(persisted.value) if persisted else {}
     return {
-        "public_ordering_enabled": PUBLIC_ORDERING_ENABLED,
+        "public_ordering_enabled": bool(saved.get("public_ordering_enabled", PUBLIC_ORDERING_ENABLED)),
         "business_name": APP_NAME,
-        "business_phone": BUSINESS_PHONE or None,
-        "business_email": BUSINESS_EMAIL or None,
-        "order_confirmation_mode": ORDER_CONFIRMATION_MODE,
-        "payment_mode": PAYMENT_MODE,
+        "business_phone": saved.get("business_phone") or BUSINESS_PHONE or None,
+        "business_email": saved.get("business_email") or BUSINESS_EMAIL or None,
+        "order_confirmation_mode": saved.get("order_confirmation_mode") or ORDER_CONFIRMATION_MODE,
+        "payment_mode": saved.get("payment_mode") or PAYMENT_MODE,
         "currency": BUSINESS_CURRENCY or None,
+        "gst_rate": float(saved.get("gst_rate", 18)),
+        "delivery_fee": float(saved.get("delivery_fee", 0)),
+        "extra_fees": saved.get("extra_fees", {}),
     }
 
 
+@router.put("/operational")
+def update_operational_settings(
+    payload: SettingsUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    _: object = Depends(require_permission("settings")),
+):
+    key = "operational"
+    row = db.query(BusinessSetting).filter(BusinessSetting.key == key).first()
+    existing = json.loads(row.value) if row else {}
+    value = {**existing, **payload.model_dump(exclude_unset=True)}
+    if row is None:
+        row = BusinessSetting(key=key, value=json.dumps(value, sort_keys=True))
+        db.add(row)
+    else:
+        row.value = json.dumps(value, sort_keys=True)
+        row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
+    return {"status": "saved", "settings": value}
+
+
 @router.get("/operational")
-def operational_settings(_: object = Depends(require_permission("settings"))):
-    return {
+def operational_settings(
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("settings")),
+):
+    persisted = db.query(BusinessSetting).filter(BusinessSetting.key == "operational").first()
+    saved = json.loads(persisted.value) if persisted else {}
+    result = {
         "environment": APP_ENV,
         "service_day": {
             "timezone": BUSINESS_TIMEZONE,
@@ -59,8 +119,14 @@ def operational_settings(_: object = Depends(require_permission("settings"))):
         },
         "integrations": {
             "sms": {"provider": SMS_PROVIDER or None, "configured": SMS_CONFIGURED},
+            "email": {"provider": "smtp", "configured": SMTP_CONFIGURED},
             "market_prices": {"source": MARKET_PRICE_SOURCE or None, "configured": bool(MARKET_PRICE_SOURCE)},
             "monitoring": {"configured": bool(MONITORING_DSN), "active": False},
+        },
+        "admin_verification": {
+            "email": ADMIN_VERIFICATION_EMAIL,
+            "phone": ADMIN_VERIFICATION_PHONE,
+            "both_channels_required": SMS_CONFIGURED,
         },
         "expense_categories": EXPENSE_CATEGORIES,
         "staff_registration_enabled": ALLOW_STAFF_REGISTRATION,
@@ -88,4 +154,17 @@ def operational_settings(_: object = Depends(require_permission("settings"))):
             "privacy, cancellation, refund, and allergy policies",
             "final timezone and service-day cutoff",
         ],
+        "saved": saved,
     }
+    if saved:
+        result["service_day"]["timezone"] = saved.get("timezone", result["service_day"]["timezone"])
+        result["service_day"]["cutoff"] = saved.get("cutoff", result["service_day"]["cutoff"])
+        result["business_contact"]["phone"] = saved.get("business_phone") or result["business_contact"]["phone"]
+        result["business_contact"]["email"] = saved.get("business_email") or result["business_contact"]["email"]
+        result["ordering"]["enabled"] = saved.get("public_ordering_enabled", result["ordering"]["enabled"])
+        result["ordering"]["confirmation_mode"] = saved.get("order_confirmation_mode", result["ordering"]["confirmation_mode"])
+        result["ordering"]["payment_mode"] = saved.get("payment_mode", result["ordering"]["payment_mode"])
+        result["expense_categories"] = saved.get("expense_categories", result["expense_categories"])
+        if saved.get("role_permissions"):
+            result["role_permissions"] = saved["role_permissions"]
+    return result

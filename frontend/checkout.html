@@ -23,6 +23,7 @@
             <a href="/">Home</a>
             <a href="/menu.html">Menu</a>
             <a href="/contact.html">Contact</a>
+            <a href="/policies.html">Policies</a>
           </nav>
         </div>
       </div>
@@ -56,6 +57,10 @@
                   <input class="form-control" id="checkoutPhone" name="phone" type="tel" autocomplete="tel" required />
                 </div>
                 <div>
+                  <label class="field-label" for="checkoutAddress">Delivery address <span class="optional-label">Required for delivery</span></label>
+                  <textarea class="form-control" id="checkoutAddress" name="delivery_address" rows="2" placeholder="House, street, landmark and city"></textarea>
+                </div>
+                <div>
                   <label class="field-label" for="checkoutNotes">Order notes <span class="optional-label">Optional</span></label>
                   <textarea class="form-control" id="checkoutNotes" name="notes" rows="3" placeholder="Allergies or preparation requests"></textarea>
                 </div>
@@ -74,6 +79,12 @@
               <div class="visually-hidden" aria-hidden="true">
                 <label for="checkoutWebsite">Leave this field empty</label>
                 <input id="checkoutWebsite" name="website_url" type="text" tabindex="-1" autocomplete="off" />
+              </div>
+              <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="checkoutPolicyAccepted" required />
+                <label class="form-check-label" for="checkoutPolicyAccepted">
+                  I have read and agree to the <a href="/policies.html" target="_blank" rel="noopener">published policies</a>.
+                </label>
               </div>
               <button id="placeOrderButton" class="btn btn-primary checkout-submit" type="submit">Check order availability</button>
               <p class="checkout-terms">An order request is not confirmed or charged until the business confirms its process.</p>
@@ -94,8 +105,12 @@
               <strong id="checkoutSubtotal">₹0.00</strong>
             </div>
             <div class="summary-total">
-              <span>GST (18%)</span>
+              <span id="gstLabel">GST (18%)</span>
               <strong id="checkoutGst">₹0.00</strong>
+            </div>
+            <div class="summary-total">
+              <span>Delivery and other fees</span>
+              <strong id="checkoutFees">₹0.00</strong>
             </div>
             <div class="summary-total">
               <span>Total payable</span>
@@ -130,6 +145,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/js/api.js"></script>
     <script src="/js/components.js"></script>
+    <script src="/js/public-navigation.js"></script>
     <script src="/js/menu.js"></script>
     <script src="/js/checkout.js"></script>
   </body>

@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
@@ -16,14 +17,25 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, ALLOW_STAFF_REGISTRATION, APP_ENV
-from app.core.config import AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, OTP_RATE_LIMIT
+from app.core.config import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    ADMIN_VERIFICATION_EMAIL,
+    ADMIN_VERIFICATION_PHONE,
+    ALLOW_STAFF_REGISTRATION,
+    APP_ENV,
+    AUTH_RATE_LIMIT,
+    AUTH_RATE_WINDOW_SECONDS,
+    OTP_RATE_LIMIT,
+    SMS_CONFIGURED,
+)
 from app.core.rate_limit import RateLimiter, RateLimitBackendUnavailable, create_rate_limiter
 from app.db.session import get_db
 from app.models.role import Role as RoleModel
 from app.models.user import User
 from app.services.sms_service import SMSService
 from app.services.audit_service import AuditService
+from app.services.email_service import EmailService
+from app.core.security import require_permission
 
 router = APIRouter()
 login_ip_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "login-ip")
@@ -46,6 +58,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8)
     otp: str | None = Field(default=None, min_length=4, max_length=12)
+    account_type: Literal["customer", "staff", "admin"] = "customer"
 
 
 class OTPRequest(BaseModel):
@@ -55,6 +68,17 @@ class OTPRequest(BaseModel):
 class OTPVerifyRequest(BaseModel):
     mobile_number: str = Field(..., min_length=8, max_length=20)
     otp: str = Field(..., min_length=4, max_length=12)
+
+
+class AdminProvisionRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    full_name: str = Field(..., min_length=2, max_length=150)
+    mobile_number: str = Field(..., min_length=8, max_length=20)
+    email: EmailStr
+    password: str = Field(..., min_length=12)
+    role: Literal["manager", "staff", "admin", "chef", "procurement", "scheduler"] = "staff"
+    email_otp: str = Field(..., min_length=4, max_length=12)
+    sms_otp: str | None = Field(default=None, min_length=4, max_length=12)
 
 
 @router.get("/health")
@@ -236,10 +260,104 @@ def verify_otp(payload: OTPVerifyRequest, request: Request, db: Session = Depend
     return {"status": "verified", "mobile_number": normalized_mobile}
 
 
+@router.post("/admin/request-otp")
+def request_admin_provisioning_otp(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    role_name = current_user.role.name if current_user.role else ""
+    if role_name != Role.ADMIN.value:
+        raise HTTPException(status_code=403, detail="Only an existing administrator can provision accounts.")
+    _enforce_rate_limit(
+        request,
+        ADMIN_VERIFICATION_EMAIL,
+        otp_ip_limiter,
+        otp_phone_limiter,
+    )
+    channels = []
+    email_result = EmailService.send_otp(db, ADMIN_VERIFICATION_EMAIL)
+    if email_result["status"] == "sent":
+        channels.append("email")
+    sms_result = SMSService.send_otp(db, ADMIN_VERIFICATION_PHONE)
+    if sms_result["status"] == "sent":
+        channels.append("sms")
+    if not channels:
+        raise HTTPException(
+            status_code=503,
+            detail="No verified OTP channel is configured. Configure Gmail SMTP or Twilio.",
+        )
+    return {
+        "status": "sent",
+        "channels": channels,
+        "email": ADMIN_VERIFICATION_EMAIL,
+        "phone": ADMIN_VERIFICATION_PHONE,
+    }
+
+
+@router.post("/admin/provision")
+def provision_admin_or_staff(
+    payload: AdminProvisionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    role_name = current_user.role.name if current_user.role else ""
+    if role_name != Role.ADMIN.value:
+        raise HTTPException(status_code=403, detail="Only an existing administrator can provision accounts.")
+    if len(payload.password) < 12 or not any(char.isupper() for char in payload.password) or not any(char.islower() for char in payload.password) or not any(char.isdigit() for char in payload.password):
+        raise HTTPException(status_code=422, detail="Password must be at least 12 characters and include upper-case, lower-case, and a number")
+    if not EmailService.verify_otp(db, ADMIN_VERIFICATION_EMAIL, payload.email_otp):
+        raise HTTPException(status_code=400, detail="Invalid or expired official email OTP")
+    if SMS_CONFIGURED:
+        if payload.sms_otp is None or not SMSService.verify_otp(db, ADMIN_VERIFICATION_PHONE, payload.sms_otp):
+            raise HTTPException(status_code=400, detail="Invalid or expired official phone OTP")
+    normalized_mobile = normalize_mobile_number(payload.mobile_number)
+    if not normalized_mobile:
+        raise HTTPException(status_code=422, detail="A valid mobile number is required")
+    if db.query(User).filter(User.username == payload.username.strip()).first():
+        raise HTTPException(status_code=409, detail="Username is already registered")
+    if db.query(User).filter(User.email == payload.email.lower()).first():
+        raise HTTPException(status_code=409, detail="Email is already registered")
+    if db.query(User).filter(User.mobile_number == normalized_mobile).first():
+        raise HTTPException(status_code=409, detail="Mobile number is already registered")
+    role = db.query(RoleModel).filter(RoleModel.name == payload.role).first()
+    if not role:
+        role = RoleModel(name=payload.role, description=f"{payload.role.title()} role")
+        db.add(role)
+        db.flush()
+    user = User(
+        username=payload.username.strip(),
+        email=payload.email.lower(),
+        mobile_number=normalized_mobile,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        role_id=role.id,
+        is_active=True,
+        otp_verified=True,
+        otp_expires_at=None,
+    )
+    db.add(user)
+    db.flush()
+    AuditService.write_log(
+        db,
+        action="admin_provisioned_user",
+        entity_type="user",
+        entity_id=user.id,
+        actor_user_id=current_user.id,
+        details={"username": user.username, "role": role.name},
+    )
+    db.commit()
+    db.refresh(user)
+    return {"status": "created", "user": {"id": user.id, "username": user.username, "role": role.name}}
+
+
 @router.post("/register")
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
-    if not ALLOW_STAFF_REGISTRATION:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff registration is disabled.")
+    if payload.account_type != "customer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Staff and administrator accounts require owner-approved provisioning.",
+        )
 
     normalized_mobile = normalize_mobile_number(payload.mobile_number)
     if not normalized_mobile:
@@ -259,9 +377,9 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     if not SMSService.verify_otp(db, normalized_mobile, payload.otp) and not SMSService.has_recent_verified_challenge(db, normalized_mobile):
         raise HTTPException(status_code=400, detail="Invalid or expired OTP")
 
-    role = db.query(RoleModel).filter(RoleModel.name == Role.STAFF.value).first()
+    role = db.query(RoleModel).filter(RoleModel.name == Role.CUSTOMER.value).first()
     if not role:
-        role = RoleModel(name=Role.STAFF.value, description="General staff role")
+        role = RoleModel(name=Role.CUSTOMER.value, description="Public customer role")
         db.add(role)
         db.flush()
 

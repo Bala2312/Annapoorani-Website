@@ -43,6 +43,10 @@
         </form>
 
         <form id="signupForm" class="d-none">
+          <div class="alert alert-info mb-3" role="note">
+            Public signup creates a <strong>customer account only</strong>. Kitchen staff and administrators
+            must use an account provisioned by the owner.
+          </div>
           <div class="login-fields">
             <div>
               <label class="form-label" for="signupName">Name</label>
@@ -62,7 +66,7 @@
             </div>
             <div>
               <label class="form-label" for="signupPassword">Password</label>
-              <input id="signupPassword" name="password" type="password" class="form-control" placeholder="Create a password" required />
+              <input id="signupPassword" name="password" type="password" class="form-control" placeholder="At least 12 characters" minlength="12" required />
             </div>
             <div>
               <label class="form-label" for="signupOtp">OTP</label>

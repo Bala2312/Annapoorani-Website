@@ -7,6 +7,7 @@ from app.core.config import ROLE_PERMISSIONS_JSON
 class Role(str, Enum):
     ADMIN = "admin"
     MANAGER = "manager"
+    CUSTOMER = "customer"
     STAFF = "staff"
     CHEF = "chef"
     PROCUREMENT = "procurement"
@@ -26,12 +27,15 @@ ROLE_PERMISSIONS = {
         "reconciliation",
         "reports",
         "settings",
+        "contact",
+        "stock_master",
         "dashboard",
         "notifications",
         "ai",
         "market",
     },
     Role.STAFF: {"dashboard", "menu", "orders", "notifications"},
+    Role.CUSTOMER: {"menu", "orders", "notifications"},
     Role.CHEF: {"dashboard", "chef_log", "production", "reports", "menu", "orders", "notifications"},
     Role.PROCUREMENT: {"inventory", "purchases", "reports", "dashboard"},
     Role.SCHEDULER: {"reports", "ai_jobs", "dashboard"},

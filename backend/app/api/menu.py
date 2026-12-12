@@ -8,8 +8,14 @@ from sqlalchemy.orm import Session
 from app.core.security import require_permission
 from app.db.session import get_db
 from app.services.menu_service import MenuService
+from app.models.order import Order
 
 router = APIRouter()
+from app.models.menu import DailyMenu, DailyMenuItem
+
+
+class DishPriceRequest(BaseModel):
+    unit_price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
 
 
 class MenuItemPriceInput(BaseModel):
@@ -48,6 +54,28 @@ def open_menu(payload: OpenMenuRequest, db: Session = Depends(get_db), _: object
         return MenuService.open_menu(db, dish_ids, payload.meal_service, payload.service_date, prices)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.put("/dish/{dish_id}/price")
+def update_dish_menu_price(
+    dish_id: int,
+    payload: DishPriceRequest,
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("menu")),
+):
+    menu = db.query(DailyMenu).filter(DailyMenu.status == "published").order_by(DailyMenu.service_date.desc()).first()
+    if menu is None:
+        raise HTTPException(status_code=409, detail="Open or publish a menu before updating a dish price.")
+    item = db.query(DailyMenuItem).filter(
+        DailyMenuItem.daily_menu_id == menu.id,
+        DailyMenuItem.dish_id == dish_id,
+    ).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Dish is not on the active menu.")
+    item.unit_price = payload.unit_price.quantize(__import__("decimal").Decimal("0.01"))
+    db.commit()
+    db.refresh(item)
+    return {"status": "saved", "dish_id": dish_id, "unit_price": float(item.unit_price)}
 
 
 @router.post("/save")

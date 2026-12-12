@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Settings - Sri Annapoorani Veg Delight</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-    <link rel="stylesheet" href="/css/style.css" />
+    <link rel="stylesheet" href="/css/style.css?v=settings-2" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
-  <body class="app-body">
+  <body class="app-body settings-page">
     <div class="app-shell">
       <aside class="sidebar">
         <div class="sidebar-brand">
@@ -28,6 +28,8 @@
           <a class="nav-link" href="/pages/reconciliation.html"><span class="nav-icon">✓</span>Reconciliation</a>
           <a class="nav-link" href="/pages/reports.html"><span class="nav-icon">◌</span>Reports</a>
           <a class="nav-link active" href="/pages/settings.html"><span class="nav-icon">⚙</span>Settings</a>
+          <a class="nav-link" href="/pages/policies.html"><span class="nav-icon">📄</span>Policies</a>
+          <a class="nav-link" href="/pages/prices.html"><span class="nav-icon">₹</span>Prices</a>
           <a class="nav-link" id="stockMasterLink" href="/pages/stock-master.html"><span class="nav-icon">📦</span>Stock Master</a>
         </nav>
         <div class="sidebar-footer">
@@ -63,6 +65,24 @@
           </div>
 
           <div id="settingsStatus" class="alert alert-info d-none" role="status" aria-live="polite"></div>
+          <div class="form-card mb-4">
+            <h5>Editable settings</h5>
+            <form id="editableSettingsForm">
+              <div class="row g-3">
+                <div class="col-md-3"><label class="form-label" for="settingTimezone">Timezone</label><input id="settingTimezone" class="form-control" value="Asia/Kolkata" /></div>
+                <div class="col-md-3"><label class="form-label" for="settingCutoff">Service cutoff</label><input id="settingCutoff" type="time" class="form-control" value="00:00" /></div>
+                <div class="col-md-3"><label class="form-label" for="settingPhone">Business phone</label><input id="settingPhone" class="form-control" /></div>
+                <div class="col-md-3"><label class="form-label" for="settingEmail">Business email</label><input id="settingEmail" type="email" class="form-control" /></div>
+                <div class="col-md-3"><label class="form-label" for="settingPaymentMode">Payment mode</label><select id="settingPaymentMode" class="form-select"><option value="unconfigured">Unconfigured</option><option value="manual">Manual</option><option value="online">Online</option></select></div>
+                <div class="col-md-3"><label class="form-label" for="settingConfirmationMode">Confirmation mode</label><select id="settingConfirmationMode" class="form-select"><option value="unconfigured">Unconfigured</option><option value="manual">Manual</option><option value="automatic">Automatic</option></select></div>
+                <div class="col-md-3"><label class="form-label" for="settingDomain">Production domain</label><input id="settingDomain" class="form-control" placeholder="example.com" /></div>
+                <div class="col-md-3"><label class="form-label" for="settingRegion">Hosting region</label><input id="settingRegion" class="form-control" placeholder="India / region" /></div>
+                <div class="col-md-6"><label class="form-label" for="settingExpenses">Expense categories</label><input id="settingExpenses" class="form-control" placeholder="gas, labour, packaging" /></div>
+                <div class="col-md-6 d-flex align-items-end"><div class="form-check"><input id="settingPublicOrdering" type="checkbox" class="form-check-input" /><label class="form-check-label" for="settingPublicOrdering">Enable public ordering</label></div></div>
+                <div class="col-12"><button class="btn btn-primary" type="submit">Save settings</button></div>
+              </div>
+            </form>
+          </div>
           <div class="row g-4">
             <div class="col-lg-5">
               <div class="form-card">
@@ -87,6 +107,36 @@
             <div class="table-card mt-4">
               <h5>Owner configuration still required</h5>
               <ul id="pendingOwnerInputs" class="mb-0"></ul>
+            </div>
+            <div class="table-card mt-4 col-12" id="adminProvisioningCard">
+              <h5>Provision kitchen account</h5>
+              <p class="text-muted small">Only an existing administrator can create staff or privileged accounts. Verification codes are sent to the official contact details.</p>
+              <div id="adminProvisionStatus" class="alert alert-info d-none" role="status" aria-live="polite"></div>
+              <form id="adminProvisionForm">
+                <div class="row g-3">
+                  <div class="col-md-4"><label class="form-label" for="provisionName">Full name</label><input id="provisionName" class="form-control" required /></div>
+                  <div class="col-md-4"><label class="form-label" for="provisionUsername">Username</label><input id="provisionUsername" class="form-control" minlength="3" required /></div>
+                  <div class="col-md-4"><label class="form-label" for="provisionRole">Role</label><select id="provisionRole" class="form-select"><option value="staff">Staff</option><option value="chef">Chef</option><option value="manager">Manager</option><option value="procurement">Procurement</option><option value="scheduler">Scheduler</option><option value="admin">Admin</option></select></div>
+                  <div class="col-md-4"><label class="form-label" for="provisionEmail">Account email</label><input id="provisionEmail" type="email" class="form-control" required /></div>
+                  <div class="col-md-4"><label class="form-label" for="provisionMobile">Account mobile</label><input id="provisionMobile" type="tel" class="form-control" placeholder="+91..." required /></div>
+                  <div class="col-md-4"><label class="form-label" for="provisionPassword">Password</label><input id="provisionPassword" type="password" class="form-control" minlength="12" required /></div>
+                  <div class="col-md-4"><label class="form-label" for="provisionEmailOtp">Official email OTP</label><input id="provisionEmailOtp" class="form-control" maxlength="6" /></div>
+                  <div class="col-md-4" id="provisionSmsOtpGroup"><label class="form-label" for="provisionSmsOtp">Official SMS OTP</label><input id="provisionSmsOtp" class="form-control" maxlength="6" /></div>
+                  <div class="col-md-4 d-flex align-items-end gap-2">
+                    <button id="requestAdminOtp" type="button" class="btn btn-outline-primary">Send official OTP</button>
+                    <button type="submit" class="btn btn-primary">Create account</button>
+                  </div>
+                </div>
+              </form>
+            </div>
+            <div class="table-card mt-4 col-12">
+              <h5>Contact enquiries</h5>
+              <div class="table-responsive">
+                <table class="table mb-0">
+                  <thead><tr><th>Reference</th><th>Name</th><th>Contact</th><th>Request</th><th>Status</th><th>Action</th></tr></thead>
+                  <tbody id="contactEnquiries"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>

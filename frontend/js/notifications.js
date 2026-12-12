@@ -130,12 +130,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const data = await window.api.apiRequest('/api/notifications/');
       const notifications = data.notifications || [];
-      const unreadIds = notifications.filter(n => n.status === 'unread').map(n => n.id);
-
-      for (const id of unreadIds) {
-        await window.api.apiRequest(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
-      }
-
+      await window.api.apiRequest('/api/notifications/mark-read-all', { method: 'POST' });
       await loadNotifications();
       window.ui.showToast('All notifications marked as read', 'success');
     } catch (error) {

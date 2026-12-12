@@ -186,6 +186,18 @@ function setupCartIndicator() {
   const nav = document.querySelector('.public-nav');
   if (nav) {
     nav.appendChild(cartLink);
+    try {
+      const profile = JSON.parse(localStorage.getItem('ck_user') || '{}');
+      if (profile.role === 'customer') {
+        const ordersLink = document.createElement('a');
+        ordersLink.href = '/pages/my-orders.html';
+        ordersLink.className = 'cart-indicator';
+        ordersLink.textContent = 'My Orders';
+        nav.appendChild(ordersLink);
+      }
+    } catch (error) {
+      // Keep public navigation usable if no customer profile is stored.
+    }
   }
   updateCartCount();
 }

@@ -96,6 +96,38 @@ style.textContent = `
 document.head.appendChild(style);
 
 document.addEventListener('DOMContentLoaded', () => {
+  let role = '';
+  try {
+    role = String(JSON.parse(localStorage.getItem('ck_user') || '{}').role || '').toLowerCase();
+  } catch (error) {
+    role = '';
+  }
+  const rolePermissions = {
+    admin: new Set(['*']),
+    manager: new Set(['dashboard','inventory','purchases','sop','menu','orders','production','chef_log','reconciliation','reports','settings','stock_master','contact','notifications']),
+    staff: new Set(['dashboard','menu','orders','notifications']),
+    chef: new Set(['dashboard','chef_log','production','reports','menu','orders','notifications']),
+    customer: new Set(['menu','orders','notifications']),
+  };
+  const allowed = rolePermissions[role] || new Set();
+  const sidebarLinks = document.querySelectorAll('.nav-link');
+  sidebarLinks.forEach((link) => {
+    const href = String(link.getAttribute('href') || '');
+    const permission = href.includes('stock-master') ? 'stock_master'
+      : href.includes('settings') ? 'settings'
+      : href.includes('policies') ? 'settings'
+      : href.includes('prices') ? 'settings'
+      : href.includes('inventory') ? 'inventory'
+      : href.includes('sop') ? 'sop'
+      : href.includes('orders') ? 'orders'
+      : href.includes('production') ? 'production'
+      : href.includes('chef-log') ? 'chef_log'
+      : href.includes('reconciliation') ? 'reconciliation'
+      : href.includes('reports') ? 'reports'
+      : href.includes('dashboard') ? 'dashboard'
+      : '';
+    if (permission && !allowed.has('*') && !allowed.has(permission)) link.style.display = 'none';
+  });
   const topbarActions = document.querySelector('.topbar-actions');
   if (!topbarActions || document.getElementById('logoutButton')) return;
 

@@ -104,6 +104,7 @@ def test_guest_order_open_lock_and_sop_recommendation_flow(client):
         "customer_name": "Guest Customer",
         "customer_phone": "+1 555 123 4567",
         "items": [{"dish_id": dish_id, "quantity": 2}],
+        "policy_accepted": True,
     })
     assert order_response.status_code == 200
     order_id = order_response.json()["order_id"]
@@ -131,6 +132,7 @@ def test_guest_order_open_lock_and_sop_recommendation_flow(client):
         "customer_name": "Late Customer",
         "customer_phone": "5551234568",
         "items": [{"dish_id": dish_id, "quantity": 1}],
+        "policy_accepted": True,
     })
     assert locked_order_response.status_code == 409
 
@@ -233,6 +235,7 @@ def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, cli
             "customer_name": f"Test Customer {index}",
             "customer_phone": f"+1 202 555 {1000 + index}",
             "items": [{"dish_id": dish.id, "quantity": 1 + index % 2}],
+            "policy_accepted": True,
         })
         assert response.status_code == 200
         orders.append(response.json()["order_id"])
@@ -343,6 +346,7 @@ def test_ten_sop_twenty_guest_orders_production_yield_and_reconciliation(db, cli
         "customer_name": "Next Service Customer",
         "customer_phone": "+1 202 555 2000",
         "items": [{"dish_id": dish.id, "quantity": 1} for dish in dishes],
+        "policy_accepted": True,
     })
     assert next_order.status_code == 200
     next_lock = client.post(

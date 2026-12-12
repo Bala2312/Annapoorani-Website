@@ -146,6 +146,12 @@ The project uses a deterministic SOP/BOM baseline and a simple learning layer on
 - Test execution is intentionally isolated to SQLite for speed and reliability.
 - The frontend is a static Bootstrap app with real backend calls; it is not a React/Next application.
 - Daily backup and mandi refresh tasks are installed locally; external webhook delivery still requires owner credentials and an endpoint.
+- Admin Settings, Policies, and Prices support operational configuration, text/PDF policies, GST/delivery/extra fees, and dish pricing.
+- Customer accounts have order history and pre-payment cancellation.
+- Docker Compose is available only as a local development package; production uses a provisioned PostgreSQL database and `rediss://` Redis URL.
+- Contact enquiries are stored securely in the database for authorized review; no email or SMS integration is required.
+- Contact email delivery uses Gmail SMTP when configured. Official verification codes are sent to `sriannapoorani.vegdelight@gmail.com`; the official phone is `+91 63698 99411`.
+- See [DEPLOYMENT.md](./DEPLOYMENT.md) for migration, rollback, backup/restore, and Redis guidance.
 
 ## Validation
 

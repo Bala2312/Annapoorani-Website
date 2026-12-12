@@ -189,6 +189,7 @@ def test_public_order_rate_limit_blocks_repeated_submissions(client, monkeypatch
         "customer_name": "Test Customer",
         "customer_phone": "+12025550123",
         "items": [{"dish_id": 1, "quantity": 1}],
+        "policy_accepted": True,
     }
 
     for _ in range(3):

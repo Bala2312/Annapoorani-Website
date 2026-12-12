@@ -1,0 +1,104 @@
+import smtplib
+import secrets
+import bcrypt
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from sqlalchemy.orm import Session
+
+from app.core import config
+from app.models.user import EmailOTPChallenge
+
+
+EMAIL_OTP_TTL_MINUTES = 10
+EMAIL_OTP_MAX_ATTEMPTS = 5
+
+
+class EmailService:
+    @staticmethod
+    def is_configured() -> bool:
+        return bool(
+            config.SMTP_HOST
+            and config.SMTP_USERNAME
+            and config.SMTP_PASSWORD
+            and config.SMTP_FROM
+        )
+
+    @staticmethod
+    def send_email(*, recipient: str, subject: str, body: str) -> None:
+        if not EmailService.is_configured():
+            raise RuntimeError("SMTP email delivery is not configured.")
+        message = EmailMessage()
+        message["From"] = config.SMTP_FROM
+        message["To"] = recipient
+        message["Subject"] = subject
+        message.set_content(body)
+        if config.SMTP_USE_SSL:
+            server = smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=15)
+        else:
+            server = smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=15)
+        with server:
+            if not config.SMTP_USE_SSL:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+            server.login(config.SMTP_USERNAME, config.SMTP_PASSWORD)
+            server.send_message(message)
+
+    @staticmethod
+    def send_otp(db: Session, email: str) -> dict:
+        normalized = email.strip().lower()
+        now = datetime.now(timezone.utc)
+        challenge = db.query(EmailOTPChallenge).filter(EmailOTPChallenge.email == normalized).first()
+        if challenge and challenge.sent_at:
+            sent_at = challenge.sent_at
+            if sent_at.tzinfo is None:
+                sent_at = sent_at.replace(tzinfo=timezone.utc)
+            if (now - sent_at).total_seconds() < 60:
+                return {"status": "cooldown", "message": "Please wait before requesting another OTP."}
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        if challenge is None:
+            challenge = EmailOTPChallenge(email=normalized, otp_hash="", expires_at=now)
+            db.add(challenge)
+        challenge.otp_hash = bcrypt.hashpw(code.encode(), bcrypt.gensalt()).decode()
+        challenge.expires_at = now + timedelta(minutes=EMAIL_OTP_TTL_MINUTES)
+        challenge.sent_at = now
+        challenge.attempts = 0
+        challenge.consumed_at = None
+        db.flush()
+        if not EmailService.is_configured():
+            db.rollback()
+            return {"status": "config_required", "message": "SMTP email delivery is not configured."}
+        try:
+            EmailService.send_email(
+                recipient=normalized,
+                subject="Your Annapoorani verification code",
+                body=f"Your Annapoorani verification code is {code}. It expires in 10 minutes.",
+            )
+        except Exception:
+            db.rollback()
+            return {"status": "delivery_failed", "message": "Unable to deliver email OTP."}
+        db.commit()
+        return {"status": "sent", "provider": "smtp", "message": "OTP sent."}
+
+    @staticmethod
+    def verify_otp(db: Session, email: str, otp: str) -> bool:
+        normalized = email.strip().lower()
+        challenge = db.query(EmailOTPChallenge).filter(EmailOTPChallenge.email == normalized).first()
+        if not challenge:
+            return False
+        now = datetime.now(timezone.utc)
+        consumed_at = challenge.consumed_at
+        expires_at = challenge.expires_at
+        if consumed_at is not None and consumed_at.tzinfo is None:
+            consumed_at = consumed_at.replace(tzinfo=timezone.utc)
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if consumed_at or expires_at < now or challenge.attempts >= EMAIL_OTP_MAX_ATTEMPTS:
+            return False
+        challenge.attempts += 1
+        if not bcrypt.checkpw(otp.strip().encode(), challenge.otp_hash.encode()):
+            db.commit()
+            return False
+        challenge.consumed_at = now
+        db.commit()
+        return True

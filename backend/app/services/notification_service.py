@@ -47,4 +47,6 @@ class NotificationService:
             "entity_type": row.entity_type,
             "entity_id": row.entity_id,
             "is_read": row.is_read,
+            "status": "read" if row.is_read else "unread",
+            "created_at": row.created_at.isoformat() if row.created_at else None,
         } for row in rows]
