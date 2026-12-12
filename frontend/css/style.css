@@ -696,6 +696,7 @@ p {
 .app-shell {
   width: 100%;
   display: flex;
+  align-items: stretch;
   min-height: 100vh;
   background: rgba(255, 255, 255, 0.09);
 }
@@ -706,14 +707,16 @@ p {
   background: linear-gradient(180deg, var(--primary-green-deep) 0%, var(--primary-green) 100%);
   color: #edf5f0;
   border-right: 1px solid rgba(255, 255, 255, 0.08);
-  position: sticky;
+  position: relative;
   top: 0;
-  height: 100vh;
+  height: auto;
+  min-height: 100%;
+  align-self: stretch;
   padding: 22px 18px;
   display: flex;
   flex-direction: column;
   box-shadow: inset -1px 0 0 rgba(255,255,255,0.04);
-  overflow-y: auto;
+  overflow-y: visible;
 }
 
 .sidebar-brand {
@@ -1235,25 +1238,6 @@ textarea {
   min-height: 9px !important;
   transform: scaleY(0.5) !important;
   transform-origin: left center;
-}
-
-.settings-page.app-shell {
-  position: relative;
-  align-items: stretch;
-}
-
-.settings-page .sidebar {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  height: 100%;
-  min-height: 100vh;
-  overflow-y: visible;
-}
-
-.settings-page .content-panel {
-  margin-left: 260px;
 }
 
 @media (max-width: 991px) {
