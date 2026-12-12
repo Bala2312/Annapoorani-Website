@@ -7,6 +7,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     return `₹${Number(value || 0).toFixed(2)}`;
   }
 
+  function salesStatus(order) {
+    if (order.status === 'cancelled') return 'CANCELLED';
+    if (order.refund_status === 'processed') return 'REFUNDED';
+    if (['requested', 'approved'].includes(order.refund_status)) return 'REFUND';
+    if (order.payment_status === 'paid') return 'PAID';
+    return 'UNPAID';
+  }
+
   function setStatus(message, variant = 'danger') {
     status.textContent = message;
     status.className = `alert alert-${variant}`;
@@ -57,6 +65,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           <td>${formatMoney(order.gst)}</td>
           <td>${formatMoney(order.delivery_fee)}</td>
           <td><strong>${formatMoney(order.gross_total)}</strong></td>
+          <td><strong>${salesStatus(order)}</strong></td>
           <td>${window.ui.escapeHtml(order.payment_status)}${order.payment_reference ? `<br><small>${window.ui.escapeHtml(order.payment_reference)}</small>` : ''}</td>
           <td>${window.ui.escapeHtml(order.refund_status)}${Number(order.refund_amount) ? `<br>${formatMoney(order.refund_amount)}` : ''}</td>
           <td>${window.ui.escapeHtml(order.status)}<br><small>${window.ui.escapeHtml(order.confirmation_status)}</small></td>
@@ -70,7 +79,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.querySelector('#exportSalesCsv').addEventListener('click', () => {
     if (!ledger) return;
     const orders = filteredOrders();
-    const headers = ['Order ID', 'Timestamp', 'Customer', 'Phone', 'Address', 'Items', 'Subtotal', 'GST', 'Delivery fee', 'Gross total', 'Net total', 'Payment status', 'Refund status', 'Order status', 'Confirmation status'];
+    const headers = ['Order ID', 'Timestamp', 'Customer', 'Phone', 'Address', 'Items', 'Subtotal', 'GST', 'Delivery fee', 'Gross total', 'Net total', 'Sales status', 'Payment status', 'Refund status', 'Order status', 'Confirmation status'];
     const rows = orders.map((order) => [
       order.id,
       order.placed_at || '',
@@ -83,6 +92,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       order.delivery_fee,
       order.gross_total,
       order.net_total,
+      salesStatus(order),
       order.payment_status,
       order.refund_status,
       order.status,

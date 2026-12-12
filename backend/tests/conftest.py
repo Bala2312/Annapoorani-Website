@@ -71,6 +71,9 @@ def db():
         from app.models.business_config import BusinessSetting
         from app.models.policy import PolicyDocument
         from app.models.role import Role
+        from app.models.customer_profile import CustomerAddress, CustomerProfile
+        db.query(CustomerAddress).delete()
+        db.query(CustomerProfile).delete()
 
         db.query(WasteDecomposition).delete()
         db.query(YieldEntry).delete()

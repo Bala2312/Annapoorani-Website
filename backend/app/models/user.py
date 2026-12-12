@@ -29,6 +29,7 @@ class User(Base):
 
     role: Mapped["Role"] = relationship(back_populates="users")
     orders: Mapped[list["Order"]] = relationship(back_populates="user")
+    customer_profile: Mapped["CustomerProfile"] = relationship(back_populates="user", uselist=False)
 
 
 class OTPChallenge(Base):

@@ -15,11 +15,14 @@ from app.models.recipe import RecipeSOP
 from app.models.reconciliation import ServiceReconciliation
 from app.models.role import Role
 from app.models.user import AuthThrottle, EmailOTPChallenge, OTPChallenge, User
+from app.models.customer_profile import CustomerAddress, CustomerProfile
 from app.models.yield_log import WasteDecomposition, YieldEntry
 
 __all__ = [
     "Role",
     "User",
+    "CustomerProfile",
+    "CustomerAddress",
     "OTPChallenge",
     "EmailOTPChallenge",
     "AuthThrottle",

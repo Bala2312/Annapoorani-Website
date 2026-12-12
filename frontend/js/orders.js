@@ -179,15 +179,43 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div>
             <div><strong>Customer:</strong> ${escapeHtml(order.customer_name || 'Guest')}</div>
             ${order.customer_phone ? `<div class="small text-muted">${escapeHtml(order.customer_phone)}</div>` : ''}
+            ${order.delivery_address ? `<div class="small text-muted">${escapeHtml(order.delivery_address)}</div>` : ''}
             <div class="text-muted">${(order.items || []).map((item) =>
               `${item.quantity}x ${escapeHtml(item.dish_name || `Dish ${item.dish_id}`)}${item.unit_price == null ? '' : ` · ₹${Number(item.unit_price).toFixed(2)} each`}`
             ).join(', ') || 'No items'}</div>
             ${order.total_amount == null ? '' : `<div class="small"><strong>Order total (incl. GST): ₹${Number(order.total_amount).toFixed(2)}</strong></div>`}
-            <small class="text-muted">Status: ${escapeHtml(order.status)}</small>
+            <small class="text-muted">Status: ${escapeHtml(order.confirmation_status || order.status)} · ${escapeHtml(order.status)}</small>
+            ${order.refund_status && order.refund_status !== 'none' ? `<div class="small text-warning">Refund: ${escapeHtml(order.refund_status)}${order.refund_reason ? ` · ${escapeHtml(order.refund_reason)}` : ''}</div>` : ''}
+            ${order.status !== 'cancelled' && order.confirmation_status !== 'confirmed' && order.id !== 'draft'
+              ? `<button type="button" class="btn btn-sm btn-success mt-2" data-confirm-order="${Number(order.id)}">Confirm order</button>`
+              : ''}
+            ${order.refund_status === 'requested'
+              ? `<button type="button" class="btn btn-sm btn-warning mt-2 ms-1" data-approve-refund="${Number(order.id)}">Mark refunded</button><button type="button" class="btn btn-sm btn-outline-secondary mt-2 ms-1" data-reject-refund="${Number(order.id)}">Reject refund</button>`
+              : ''}
           </div>
           <span class="badge bg-secondary">${escapeHtml(order.status)}</span>
         </li>
       `).join('') : '<li class="list-group-item">No orders yet for this service</li>';
+
+      orderListEl.querySelectorAll('[data-confirm-order]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            await window.api.apiRequest(`/orders/${encodeURIComponent(button.dataset.confirmOrder)}/confirm`, { method: 'POST' });
+            window.ui.showToast('Order confirmed.', 'success');
+            await loadOrders();
+          } catch (error) {
+            window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to confirm order.'), 'error');
+            button.disabled = false;
+          }
+        });
+      });
+      orderListEl.querySelectorAll('[data-approve-refund]').forEach((button) => {
+        button.addEventListener('click', () => processRefund(button, 'processed'));
+      });
+      orderListEl.querySelectorAll('[data-reject-refund]').forEach((button) => {
+        button.addEventListener('click', () => processRefund(button, 'rejected'));
+      });
 
       if (activeMenu.status === 'locked') {
         try {
@@ -334,6 +362,28 @@ document.addEventListener('DOMContentLoaded', async () => {
           </li>
         `;
       }).join('');
+  }
+
+  async function processRefund(button, refundStatus) {
+    const orderId = Number(button.dataset.approveRefund || button.dataset.rejectRefund);
+    if (!orderId) return;
+    const order = lastLoadedOrders.find((item) => Number(item.id) === orderId);
+    button.disabled = true;
+    try {
+      await window.api.apiRequest(`/orders/${orderId}/refund`, {
+        method: 'POST',
+        body: JSON.stringify({
+          refund_status: refundStatus,
+          refund_amount: Number(order?.refund_amount || order?.total_amount || 0),
+          refund_reason: refundStatus === 'approved' ? 'Refund approved by the kitchen' : 'Refund rejected by the kitchen',
+        }),
+      });
+      window.ui.showToast(refundStatus === 'approved' ? 'Refund approved.' : 'Refund rejected.', 'success');
+      await loadOrders();
+    } catch (error) {
+      window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to update refund.'), 'error');
+      button.disabled = false;
+    }
   }
 
   // Create the actual order

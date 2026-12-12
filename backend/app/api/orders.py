@@ -75,6 +75,7 @@ class PaymentUpdateRequest(BaseModel):
 class RefundRequest(BaseModel):
     refund_status: str = Field(..., pattern=r"^(none|requested|approved|processed|rejected)$")
     refund_amount: float = Field(default=0, ge=0)
+    refund_reason: str = Field(default="", max_length=255)
 
 
 @router.get("/service/{daily_menu_id}")
@@ -228,7 +229,10 @@ def my_orders(
                 "payment_status": order.payment_status,
                 "refund_status": order.refund_status,
                 "delivery_fee": float(order.delivery_fee or 0),
+                "refund_reason": order.refund_reason,
+                "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
                 "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+                "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
                 "items": [
                     {
                         "dish_id": item.dish_id,
@@ -311,6 +315,8 @@ def sales_ledger(
             "payment_provider": order.payment_provider,
             "payment_reference": order.payment_reference,
             "refund_status": order.refund_status,
+            "refund_reason": order.refund_reason,
+            "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
             "refund_amount": round(refund_amount, 2),
             "cancellation_reason": order.cancellation_reason,
             "notes": order.notes,
@@ -356,14 +362,55 @@ def cancel_my_order(
         raise HTTPException(status_code=404, detail="Order not found")
     if order.status not in {"placed", "confirmed"}:
         raise HTTPException(status_code=409, detail="This order can no longer be cancelled.")
-    if order.payment_status == "paid":
-        raise HTTPException(status_code=409, detail="Paid orders require an authorized refund request.")
     order.status = "cancelled"
     order.cancelled_at = datetime.now(timezone.utc)
     order.cancellation_reason = payload.reason
     order.confirmation_status = "cancelled"
+    if order.payment_status == "paid":
+        order.refund_status = "requested"
+        order.refund_reason = payload.reason or "Customer cancelled a paid order"
+        order.refund_requested_at = datetime.now(timezone.utc)
+        order.refund_amount = float(sum(
+            (float(item.unit_price or 0) * int(item.quantity) for item in order.items),
+            0,
+        ) + float(order.delivery_fee or 0))
     db.commit()
-    return {"status": "cancelled", "order_id": order.id}
+    return {
+        "status": "cancelled",
+        "order_id": order.id,
+        "refund_status": order.refund_status,
+        "message": "Order cancelled." + (" A refund request was submitted." if order.refund_status == "requested" else ""),
+    }
+
+
+@router.post("/mine/{order_id}/refund")
+def request_my_refund(
+    order_id: int,
+    payload: CancelRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    order = db.query(Order).filter(Order.id == order_id, Order.user_id == current_user.id).first()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status not in {"placed", "confirmed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="A refund cannot be requested for this order.")
+    if order.payment_status != "paid":
+        raise HTTPException(status_code=409, detail="A refund request is available only for paid orders.")
+    if order.refund_status in {"approved", "processed"}:
+        raise HTTPException(status_code=409, detail="A refund is already approved or processed.")
+
+    subtotal = sum(
+        (float(item.unit_price or 0) * int(item.quantity) for item in order.items),
+        0,
+    )
+    gst = round(subtotal * 0.18, 2)
+    order.refund_status = "requested"
+    order.refund_reason = payload.reason or "Customer refund request"
+    order.refund_requested_at = datetime.now(timezone.utc)
+    order.refund_amount = round(subtotal + gst + float(order.delivery_fee or 0), 2)
+    db.commit()
+    return {"status": "requested", "order_id": order.id, "refund_status": order.refund_status}
 
 
 @router.post("/{order_id}/confirm")
@@ -377,8 +424,9 @@ def confirm_order(
         raise HTTPException(status_code=404, detail="Order not found")
     order.status = "confirmed"
     order.confirmation_status = "confirmed"
+    order.confirmed_at = datetime.now(timezone.utc)
     db.commit()
-    return {"status": "confirmed", "order_id": order.id}
+    return {"status": "confirmed", "order_id": order.id, "confirmed_at": order.confirmed_at.isoformat()}
 
 
 @router.post("/{order_id}/payment")
@@ -410,6 +458,10 @@ def update_refund(
         raise HTTPException(status_code=404, detail="Order not found")
     order.refund_status = payload.refund_status
     order.refund_amount = payload.refund_amount
+    if payload.refund_reason.strip():
+        order.refund_reason = payload.refund_reason.strip()
+    if payload.refund_status == "requested" and order.refund_requested_at is None:
+        order.refund_requested_at = datetime.now(timezone.utc)
     if payload.refund_status == "processed":
         order.payment_status = "refunded"
     db.commit()

@@ -45,6 +45,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (profile.role === 'customer' && !nav.querySelector('a[href="/pages/my-orders.html"]')) {
+    if (!nav.querySelector('a[href="/pages/profile.html"]')) {
+      const profileLink = document.createElement('a');
+      profileLink.href = '/pages/profile.html';
+      profileLink.textContent = 'Profile';
+      nav.appendChild(profileLink);
+    }
     const orders = document.createElement('a');
     orders.href = '/pages/my-orders.html';
     orders.textContent = 'My Orders';

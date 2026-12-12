@@ -102,3 +102,15 @@ class EmailService:
         challenge.consumed_at = now
         db.commit()
         return True
+
+    @staticmethod
+    def has_recent_verified_challenge(db: Session, email: str) -> bool:
+        challenge = db.query(EmailOTPChallenge).filter(
+            EmailOTPChallenge.email == email.strip().lower()
+        ).first()
+        if not challenge or not challenge.consumed_at:
+            return False
+        consumed_at = challenge.consumed_at
+        if consumed_at.tzinfo is None:
+            consumed_at = consumed_at.replace(tzinfo=timezone.utc)
+        return consumed_at >= datetime.now(timezone.utc) - timedelta(minutes=EMAIL_OTP_TTL_MINUTES)

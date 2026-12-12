@@ -32,6 +32,7 @@ from app.api.stock_master import router as stock_master_router
 from app.api.settings import router as settings_router
 from app.api.contact import router as contact_router
 from app.api.policies import router as policies_router
+from app.api.customer import router as customer_router
 from app.core.config import (
     APP_ENV,
     CORS_ALLOW_ORIGINS,
@@ -197,6 +198,7 @@ app.include_router(stock_master_router, prefix="/api/stock-master", tags=["stock
 app.include_router(settings_router, prefix="/api/settings", tags=["settings"])
 app.include_router(contact_router, prefix="/api/contact", tags=["contact"])
 app.include_router(policies_router, prefix="/api/policies", tags=["policies"])
+app.include_router(customer_router, prefix="/api/customer", tags=["customer"])
 
 
 def _database_status() -> str:

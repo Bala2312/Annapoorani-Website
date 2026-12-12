@@ -106,6 +106,27 @@ document.addEventListener('DOMContentLoaded', async () => {
   let publicOrderingEnabled = false;
   let menuItems = [];
 
+  try {
+    const profile = JSON.parse(localStorage.getItem('ck_user') || '{}');
+    if (profile.role === 'customer') {
+      const profileData = await window.api.apiRequest('/customer/profile');
+      const defaultAddress = (profileData.addresses || []).find((address) => address.is_default) || (profileData.addresses || [])[0];
+      if (defaultAddress && addressInput) {
+        const formatted = [
+          defaultAddress.house_flat,
+          defaultAddress.street,
+          defaultAddress.area,
+          defaultAddress.city,
+          defaultAddress.pin_code,
+          defaultAddress.landmark,
+        ].filter(Boolean).join(', ');
+        addressInput.value = formatted;
+      }
+    }
+  } catch (error) {
+    // Checkout remains usable with a manually entered address.
+  }
+
   renderCheckoutItems(cart, menuItems);
   submitButton.disabled = true;
 

@@ -28,6 +28,9 @@ class Order(Base):
     confirmation_status: Mapped[str] = mapped_column(String(50), default="pending", nullable=False)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    refund_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    refund_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     daily_menu: Mapped["DailyMenu"] = relationship(back_populates="orders")
     user: Mapped["User"] = relationship(back_populates="orders")

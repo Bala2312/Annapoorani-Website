@@ -58,6 +58,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8)
     otp: str | None = Field(default=None, min_length=4, max_length=12)
+    verification_channel: Literal["email", "sms"] = "sms"
     account_type: Literal["customer", "staff", "admin"] = "customer"
 
 
@@ -67,6 +68,15 @@ class OTPRequest(BaseModel):
 
 class OTPVerifyRequest(BaseModel):
     mobile_number: str = Field(..., min_length=8, max_length=20)
+    otp: str = Field(..., min_length=4, max_length=12)
+
+
+class EmailOTPRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailOTPVerifyRequest(BaseModel):
+    email: EmailStr
     otp: str = Field(..., min_length=4, max_length=12)
 
 
@@ -260,6 +270,27 @@ def verify_otp(payload: OTPVerifyRequest, request: Request, db: Session = Depend
     return {"status": "verified", "mobile_number": normalized_mobile}
 
 
+@router.post("/send-email-otp")
+def send_email_otp(payload: EmailOTPRequest, request: Request, db: Session = Depends(get_db)):
+    normalized_email = payload.email.lower()
+    _enforce_rate_limit(request, normalized_email, otp_ip_limiter, otp_verify_phone_limiter)
+    result = EmailService.send_otp(db, normalized_email)
+    if result.get("status") == "config_required":
+        raise HTTPException(status_code=503, detail=result.get("message", "Email OTP delivery is not configured."))
+    if result.get("status") in {"cooldown", "delivery_failed"}:
+        raise HTTPException(status_code=429 if result["status"] == "cooldown" else 503, detail=result.get("message"))
+    return result
+
+
+@router.post("/verify-email-otp")
+def verify_email_otp(payload: EmailOTPVerifyRequest, request: Request, db: Session = Depends(get_db)):
+    normalized_email = payload.email.lower()
+    _enforce_rate_limit(request, normalized_email, otp_verify_ip_limiter, otp_verify_phone_limiter)
+    if not EmailService.verify_otp(db, normalized_email, payload.otp):
+        raise HTTPException(status_code=400, detail="Invalid or expired OTP")
+    return {"status": "verified", "email": normalized_email}
+
+
 @router.post("/admin/request-otp")
 def request_admin_provisioning_otp(
     request: Request,
@@ -374,8 +405,18 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
     if payload.otp is None:
         raise HTTPException(status_code=400, detail="OTP verification is required before account activation")
-    if not SMSService.verify_otp(db, normalized_mobile, payload.otp) and not SMSService.has_recent_verified_challenge(db, normalized_mobile):
-        raise HTTPException(status_code=400, detail="Invalid or expired OTP")
+    if payload.verification_channel == "email":
+        verified = EmailService.verify_otp(db, payload.email.lower(), payload.otp)
+        if not verified:
+            verified = EmailService.has_recent_verified_challenge(db, payload.email.lower())
+        if not verified:
+            raise HTTPException(status_code=400, detail="Invalid or expired email OTP")
+    else:
+        verified = SMSService.verify_otp(db, normalized_mobile, payload.otp)
+        if not verified:
+            verified = SMSService.has_recent_verified_challenge(db, normalized_mobile)
+        if not verified:
+            raise HTTPException(status_code=400, detail="Invalid or expired SMS OTP")
 
     role = db.query(RoleModel).filter(RoleModel.name == Role.CUSTOMER.value).first()
     if not role:

@@ -237,6 +237,16 @@ class OrderService:
                 "customer_name": order.customer_name,
                 "customer_phone": order.customer_phone,
                 "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+                "confirmation_status": order.confirmation_status,
+                "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
+                "delivery_address": order.delivery_address,
+                "payment_status": order.payment_status,
+                "payment_provider": order.payment_provider,
+                "payment_reference": order.payment_reference,
+                "refund_status": order.refund_status,
+                "refund_amount": float(order.refund_amount or 0),
+                "refund_reason": order.refund_reason,
+                "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
                 "items": [
                     {
                         "id": item.id,

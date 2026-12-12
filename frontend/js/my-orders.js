@@ -18,9 +18,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             <td>${window.ui.escapeHtml(order.confirmation_status)} / ${window.ui.escapeHtml(order.status)}</td>
             <td>${window.ui.escapeHtml(order.payment_status)}</td>
             <td>${window.ui.escapeHtml(order.refund_status)}</td>
-            <td>${['placed','confirmed'].includes(order.status) && order.payment_status !== 'paid'
-              ? `<button type="button" class="btn btn-sm btn-outline-danger" data-cancel-order="${order.id}">Cancel</button>`
-              : 'No action available'}</td>
+            <td>
+              ${['placed','confirmed'].includes(order.status)
+                ? `<button type="button" class="btn btn-sm btn-outline-danger mb-1" data-cancel-order="${order.id}">Cancel</button>`
+                : ''}
+              ${order.payment_status === 'paid' && !['approved','processed','rejected'].includes(order.refund_status)
+                ? `<button type="button" class="btn btn-sm btn-outline-warning" data-refund-order="${order.id}">Apply for refund</button>`
+                : ''}
+              ${!['placed','confirmed'].includes(order.status) && !(order.payment_status === 'paid' && !['approved','processed','rejected'].includes(order.refund_status))
+                ? 'No action available'
+                : ''}
+            </td>
           </tr>
         `).join('')}</tbody>
       </table></div>
@@ -33,6 +41,23 @@ document.addEventListener('DOMContentLoaded', async () => {
           await window.api.apiRequest(`/orders/mine/${encodeURIComponent(button.dataset.cancelOrder)}/cancel`, {
             method: 'POST',
             body: JSON.stringify({ reason }),
+          });
+          root.querySelectorAll('[data-refund-order]').forEach((button) => {
+            button.addEventListener('click', async () => {
+              const reason = window.prompt('Reason for refund (optional):') || '';
+              button.disabled = true;
+              try {
+                await window.api.apiRequest(`/orders/mine/${encodeURIComponent(button.dataset.refundOrder)}/refund`, {
+                  method: 'POST',
+                  body: JSON.stringify({ reason }),
+                });
+                setStatus('Refund request submitted. The kitchen will review it.', 'success');
+                window.location.reload();
+              } catch (error) {
+                setStatus(window.ui.sanitizeUserError(error, 'Unable to apply for refund.'), 'danger');
+                button.disabled = false;
+              }
+            });
           });
           setStatus('Order cancelled.', 'success');
           window.location.reload();

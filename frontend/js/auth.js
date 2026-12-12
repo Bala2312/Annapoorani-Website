@@ -85,11 +85,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (signupForm) {
     const sendOtpButton = document.querySelector('#sendOtpButton');
+    const otpChannel = document.querySelector('#signupOtpChannel');
+    otpChannel?.addEventListener('change', () => {
+      sendOtpButton.textContent = otpChannel.value === 'email' ? 'Send Email OTP' : 'Send SMS OTP';
+    });
 
     sendOtpButton.addEventListener('click', async () => {
       const mobile = document.querySelector('#signupMobile').value.trim();
-      if (!mobile) {
-        setStatus(signupStatusEl, 'Please enter a mobile number before requesting OTP.', 'warning');
+      const email = document.querySelector('#signupEmail').value.trim();
+      const channel = otpChannel?.value || 'email';
+      if (channel === 'sms' && !mobile) {
+        setStatus(signupStatusEl, 'Please enter a mobile number before requesting SMS OTP.', 'warning');
+        return;
+      }
+      if (channel === 'email' && !email.includes('@')) {
+        setStatus(signupStatusEl, 'Please enter a valid email address before requesting Email OTP.', 'warning');
         return;
       }
 
@@ -98,10 +108,15 @@ document.addEventListener('DOMContentLoaded', () => {
       setStatus(signupStatusEl, 'Sending OTP…', 'info');
 
       try {
-        const result = await window.api.apiRequest('/auth/send-otp', {
-          method: 'POST',
-          body: JSON.stringify({ mobile_number: mobile }),
-        });
+        const result = channel === 'email'
+          ? await window.api.apiRequest('/auth/send-email-otp', {
+              method: 'POST',
+              body: JSON.stringify({ email }),
+            })
+          : await window.api.apiRequest('/auth/send-otp', {
+              method: 'POST',
+              body: JSON.stringify({ mobile_number: mobile }),
+            });
 
         if (result && result.status === 'sent') {
           const otpHint = result.dev_otp || result.debug_otp || 'Use the OTP from your SMS or mock provider.';
@@ -132,6 +147,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const email = document.querySelector('#signupEmail').value.trim();
       const password = document.querySelector('#signupPassword').value;
       const otp = document.querySelector('#signupOtp').value.trim();
+      const verificationChannel = document.querySelector('#signupOtpChannel')?.value || 'email';
 
       if (!fullName || !username || !mobile || !email || !password) {
         setStatus(signupStatusEl, 'Please complete all sign-up fields.', 'warning');
@@ -171,6 +187,7 @@ document.addEventListener('DOMContentLoaded', () => {
             email,
             password,
             otp,
+            verification_channel: verificationChannel,
             account_type: 'customer',
           }),
         });

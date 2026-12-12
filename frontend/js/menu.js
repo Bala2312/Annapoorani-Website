@@ -142,6 +142,16 @@ async function initializeMenu() {
 
   try {
     const menuData = await window.api.apiRequest('/menu/today');
+    let allergyWarnings = {};
+    try {
+      const profile = JSON.parse(localStorage.getItem('ck_user') || '{}');
+      if (profile.role === 'customer') {
+        const warningData = await window.api.apiRequest('/customer/allergy-warnings');
+        allergyWarnings = warningData.warnings || {};
+      }
+    } catch (error) {
+      allergyWarnings = {};
+    }
     const items = (menuData.menu || []).map((item) => ({
       dish_id: item.dish_id,
       dish_name: item.dish_name,
@@ -154,7 +164,21 @@ async function initializeMenu() {
     }));
 
     currentMenuLocked = items.some((item) => item.status === 'locked');
+    const originalRenderMenuGrid = renderMenuGrid;
     renderMenuGrid(items);
+    if (Object.keys(allergyWarnings).length) {
+      document.querySelectorAll('#menuGrid [data-dish-id]').forEach((button) => {
+        const dishId = String(button.dataset.dishId);
+        if (!allergyWarnings[dishId]) return;
+        const card = button.closest('.food-card');
+        if (!card) return;
+        const warning = document.createElement('p');
+        warning.className = 'small mb-2';
+        warning.style.color = '#b42318';
+        warning.textContent = `Allergy match: ${allergyWarnings[dishId].join(', ')}`;
+        card.querySelector('.food-card-body')?.insertBefore(warning, card.querySelector('.food-card-meta'));
+      });
+    }
   } catch (error) {
     const message = window.ui.sanitizeUserError(error, 'The menu is temporarily unavailable.');
     menuGrid.innerHTML = `<div class="empty-state"><h3>Unable to load today\'s menu</h3><p>${escapeHtml(message)}</p></div>`;
