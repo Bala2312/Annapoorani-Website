@@ -16,8 +16,12 @@ Copy `.env.example` locally. Required deployable values include:
 - `DEPLOYMENT_ENV=production`
 - `DATABASE_URL=postgresql+psycopg://...`
 - `SECRET_KEY=<unique private secret>`
+- `MFA_ENCRYPTION_KEY=<separate unique private secret of at least 32 characters>`
 - `CORS_ALLOW_ORIGINS=https://<approved-domain>`
 - `CSP_CONNECT_SRC=https://<approved-domain>`
+- `PUBLIC_APP_URL=https://<approved-domain>`
+- `ADMIN_MFA_REQUIRED=true`
+- `CUSTOMER_PASSWORD_RESET_TTL_MINUTES=30` (allowed range: 5–120)
 - `RATE_LIMIT_BACKEND=redis`
 - `REDIS_URL=rediss://<approved-tls-redis-host>/<database>`
 
@@ -48,9 +52,9 @@ For production ordering, set `PUBLIC_ORDERING_ENABLED=true` only after prices, f
 
 Do not place SMTP app passwords or Twilio credentials in source control or `.env.example`.
 
-Order updates use the same SMTP and Twilio settings. Each message is persisted in the order outbox in the same transaction as the order change, then attempted immediately. The API reports `sent`, `queued`, `failed`, or `no_recipient`; retries use exponential backoff and the scheduled job below must run at least once per minute. Configure at least one provider before relying on delivery. Delivery is at-least-once: a process crash after provider acceptance but before the sent state is saved can cause a duplicate.
+Order updates use the same SMTP and Twilio settings. Each enabled-channel message is persisted in the order outbox in the same transaction as the order change, then attempted immediately. The API reports `sent`, `queued`, `failed`, `disabled`, or `no_recipient`; retries use exponential backoff and the scheduled job below must run at least once per minute. Configure at least one provider before relying on delivery. Delivery is at-least-once: a process crash after provider acceptance but before the sent state is saved can cause a duplicate.
 
-Customer communication preferences are saved in profiles but are not yet enforced when choosing order email/SMS channels. Do not treat those preferences as honored until channel filtering is implemented and tested.
+Customer profiles independently control email and SMS order-status updates. Disabled channels are not queued; the customer's in-app order notifications are unaffected. Guest checkout has no saved profile and continues to use the available contact channels.
 
 ## Twilio setup for later
 
@@ -68,6 +72,7 @@ When Twilio is not configured, mock/local OTP remains available only in test/dev
 1. Take a verified database backup.
 2. Run `python -m alembic -c backend/alembic.ini current`.
 3. Run `python -m alembic -c backend/alembic.ini upgrade head`.
+   The latest migration adds channel preferences, password-reset tokens, and administrator MFA data.
 4. Call `/api/health/ready` and confirm `migration_status=current`.
 5. Run the release smoke test in staging.
 
@@ -113,19 +118,21 @@ After applying migrations, customers can change passwords, verify a replacement 
 
 `/api/orders/mine/{order_id}/invoice` returns a private, printable HTML receipt for its owner; administrators can use `/api/orders/{order_id}/invoice`. Receipt totals use the GST rate and fees captured on that order. Configure the true legal business address and tax registration information before relying on the receipt for accounting or statutory purposes.
 
-Ticket images are private database attachments. Only JPEG, PNG, and WebP files are accepted (maximum four files, 5 MB each, 10 MB per message). Customers can create/reply to tickets and attach their own images. New tickets create in-app alerts for staff with ticket-management permission. The admin queue is paginated and loads conversation details on demand. Admins can reply and mark a ticket resolved; it remains open as `awaiting_feedback` until the customer submits a 1–5 rating and comment, at which point it closes.
+Ticket images are private database attachments. Only JPEG, PNG, and WebP files are accepted (maximum four files, 5 MB each, 10 MB per message). Customers can create/reply to tickets and attach their own images. New tickets create in-app alerts and send a concise email alert to active staff with ticket-management permission. SMTP errors are reported in monitoring and surfaced as `admin_email_status`; ticket creation remains committed. The alert does not include attachment data or complaint text. The admin queue is paginated and loads conversation details on demand. Admins can reply and mark a ticket resolved; it remains open as `awaiting_feedback` until the customer submits a 1–5 rating and comment, at which point it closes.
 
 Order email/SMS updates are written to the database outbox in the same transaction as the order change, attempted immediately, and retried with exponential backoff. Schedule `python -m app.ops.order_notification_job` at least once per minute in the production scheduler to retry failed deliveries. Configure SMTP and/or Twilio before launch; exhausted deliveries are reported through the monitoring adapter.
 
-New-ticket alerts are in-app only; no email alert is sent to admins on ticket creation. Customer emails on admin replies/resolution are synchronous and are not retried through the order outbox. A configured mail provider and operational follow-up for failures are required before relying on these messages.
+Admins can inspect the paginated, recipient-masked order outbox in Settings and requeue exhausted `failed` messages. Requeue actions are audited and available only for administrators. Delivery is at-least-once: provider acceptance followed by a process failure can cause duplicates. Customer emails on admin replies/resolution remain synchronous and are not retried through the order outbox.
+
+Password reset requests always return the same response for known and unknown addresses. A reset email is sent only when the account is active and SMTP is configured. Links use `PUBLIC_APP_URL` (never the incoming Host header), expire after the configured 5–120 minutes, and contain a single-use token whose hash alone is stored. Resetting the password revokes existing sessions and outstanding reset/MFA challenges. Configure and verify SMTP delivery before relying on this workflow.
+
+Administrator MFA is required by default in staging/production (`ADMIN_MFA_REQUIRED=true`). Admins without enrollment receive a five-minute setup challenge after password verification and must enroll an authenticator before gaining a session. Recovery codes are displayed once and must be saved securely. TOTP secrets are encrypted at rest using the separate `MFA_ENCRYPTION_KEY`; keep this key stable and backed up in the deployment secret manager. Rotating it without a planned MFA recovery procedure will prevent enrolled admins from verifying their TOTP secrets. All admin accounts need a reachable authenticator before production cutover.
 
 ## Remaining release gates
 
-- Fix the GST `0%` truthy-fallback defect in checkout, order totals, and invoices, or disallow zero-rate configuration.
 - Provision a staging deployment and production-like PostgreSQL/Redis; apply migrations and verify readiness, rollback, restore, and proxy/CORS/CSP behavior.
-- Configure and verify SMTP/Twilio, monitoring, and cloud schedules for database backups, mandi refreshes, and notification retries.
+- Configure and verify SMTP/Twilio, `PUBLIC_APP_URL`, MFA key custody and admin enrollment, monitoring, and cloud schedules for database backups, mandi refreshes, and notification retries.
 - Provide owner-approved business contact, invoice address/tax details, prices/fees, and manual order/payment/refund procedures.
-- Forgotten-password recovery and administrator multi-factor authentication are not implemented.
 
 See [LAUNCH_READINESS.md](./LAUNCH_READINESS.md) for the full current checklist. A payment gateway is not included.
 

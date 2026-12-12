@@ -29,6 +29,9 @@ def enqueue_order_notifications(db: Session, order: Order, event: str) -> tuple[
     else:
         email = order.user.email if order.user else order.customer_email
         phone = order.user.mobile_number if order.user else order.customer_phone
+        profile = order.user.customer_profile if order.user else None
+        email_enabled = profile is None or profile.order_email_notifications
+        sms_enabled = profile is None or profile.order_sms_notifications
         title = f"Order #{order.id}: {event}"
         if all(item.unit_price is not None for item in order.items):
             title, html_body = render_order_email(order, event)
@@ -44,7 +47,7 @@ def enqueue_order_notifications(db: Session, order: Order, event: str) -> tuple[
             f"From {BUSINESS_EMAIL or 'Sri Annapoorani Veg Delight'}."
         )
         outbox_ids = []
-        if email:
+        if email and email_enabled:
             row = OrderNotificationOutbox(
                 order_id=order.id,
                 channel="email",
@@ -58,8 +61,8 @@ def enqueue_order_notifications(db: Session, order: Order, event: str) -> tuple[
             outbox_ids.append(row.id)
             initial_delivery["email"] = "queued"
         else:
-            initial_delivery["email"] = "no_recipient"
-        if phone:
+            initial_delivery["email"] = "disabled" if email and not email_enabled else "no_recipient"
+        if phone and sms_enabled:
             row = OrderNotificationOutbox(
                 order_id=order.id,
                 channel="sms",
@@ -71,7 +74,7 @@ def enqueue_order_notifications(db: Session, order: Order, event: str) -> tuple[
             outbox_ids.append(row.id)
             initial_delivery["sms"] = "queued"
         else:
-            initial_delivery["sms"] = "no_recipient"
+            initial_delivery["sms"] = "disabled" if phone and not sms_enabled else "no_recipient"
 
     if order.user_id:
         NotificationService.create_alert(

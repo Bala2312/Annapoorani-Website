@@ -20,6 +20,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.querySelector('#profileDiet').value = profile.dietary_preferences || '';
       document.querySelector('#profileAllergy').value = profile.allergy_notes || '';
       document.querySelector('#profileCommunication').value = profile.communication_preferences || '';
+      document.querySelector('#orderEmailNotifications').checked = profile.order_email_notifications !== false;
+      document.querySelector('#orderSmsNotifications').checked = profile.order_sms_notifications !== false;
       renderAddresses(profileData.addresses || []);
     } catch (error) {
       setStatus(window.ui.sanitizeUserError(error, 'Unable to load profile.'), 'danger');
@@ -84,6 +86,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           dietary_preferences: document.querySelector('#profileDiet').value.trim(),
           allergy_notes: document.querySelector('#profileAllergy').value.trim(),
           communication_preferences: document.querySelector('#profileCommunication').value.trim(),
+          order_email_notifications: document.querySelector('#orderEmailNotifications').checked,
+          order_sms_notifications: document.querySelector('#orderSmsNotifications').checked,
         }),
       });
       setStatus('Profile saved.', 'success');

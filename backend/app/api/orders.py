@@ -35,6 +35,10 @@ public_order_limiter: RateLimiter = create_rate_limiter(
 )
 
 
+def _order_gst_rate(order: Order) -> float:
+    return float(order.gst_rate_percent if order.gst_rate_percent is not None else 18)
+
+
 def _commit_order_event(db: Session, order: Order, event: str) -> dict[str, str]:
     outbox_ids, delivery = enqueue_order_notifications(db, order, event)
     db.commit()
@@ -361,7 +365,7 @@ def sales_ledger(
                 "notes": item.notes,
             })
 
-        gst_rate = float(order.gst_rate_percent or 18)
+        gst_rate = _order_gst_rate(order)
         gst = round(subtotal * gst_rate / 100, 2)
         delivery_fee = float(order.delivery_fee or 0)
         other_fees = float(order.other_fees or 0)
@@ -465,7 +469,7 @@ def cancel_my_order(
         order.refund_amount = float(sum(
             (float(item.unit_price or 0) * int(item.quantity) for item in order.items),
             0,
-        ) * (1 + float(order.gst_rate_percent or 18) / 100) + float(order.delivery_fee or 0) + float(order.other_fees or 0))
+        ) * (1 + _order_gst_rate(order) / 100) + float(order.delivery_fee or 0) + float(order.other_fees or 0))
     delivery = _commit_order_event(db, order, "cancelled")
     return {
         "status": "cancelled",
@@ -497,7 +501,7 @@ def request_my_refund(
         (float(item.unit_price or 0) * int(item.quantity) for item in order.items),
         0,
     )
-    gst = round(subtotal * float(order.gst_rate_percent or 18) / 100, 2)
+    gst = round(subtotal * _order_gst_rate(order) / 100, 2)
     order.refund_status = "requested"
     order.refund_reason = payload.reason or "Customer refund request"
     order.refund_requested_at = datetime.now(timezone.utc)
@@ -568,7 +572,7 @@ def update_order_status(
             order.refund_requested_at = order.status_updated_at
             order.refund_amount = round(
                 sum(float(item.unit_price or 0) * item.quantity for item in order.items)
-                * (1 + float(order.gst_rate_percent or 18) / 100)
+                * (1 + _order_gst_rate(order) / 100)
                 + float(order.delivery_fee or 0)
                 + float(order.other_fees or 0),
                 2,

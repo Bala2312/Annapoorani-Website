@@ -15,7 +15,7 @@ from app.models.production import ProductionBatch
 from app.models.recipe import RecipeSOP
 from app.models.reconciliation import ServiceReconciliation
 from app.models.role import Role
-from app.models.user import AuthThrottle, EmailOTPChallenge, OTPChallenge, User
+from app.models.user import AdminMFAChallenge, AuthThrottle, EmailOTPChallenge, OTPChallenge, PasswordResetToken, User
 from app.models.customer_profile import CustomerAddress, CustomerProfile
 from app.models.support import SupportTicket, TicketAttachment, TicketMessage
 from app.models.yield_log import WasteDecomposition, YieldEntry
@@ -31,6 +31,8 @@ __all__ = [
     "OTPChallenge",
     "EmailOTPChallenge",
     "AuthThrottle",
+    "AdminMFAChallenge",
+    "PasswordResetToken",
     "Ingredient",
     "Dish",
     "DishComponent",

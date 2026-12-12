@@ -39,7 +39,41 @@
             </div>
           </div>
           <button class="btn btn-primary w-100 mt-3" type="submit">Login</button>
+          <div class="text-end mt-2"><button id="forgotPasswordLink" class="btn btn-link btn-sm px-0 text-decoration-none" type="button">Forgot password?</button></div>
           <div id="loginStatus" class="login-status alert alert-info d-none"></div>
+        </form>
+
+        <form id="adminMfaForm" class="d-none">
+          <div class="alert alert-info" role="status">Administrator verification is required to continue.</div>
+          <div id="loginMfaEnrollment" class="alert alert-secondary d-none">
+            Add this secret to an authenticator app:
+            <div class="mt-2"><strong>Secret:</strong> <code id="loginMfaSecret"></code></div>
+            <div id="loginMfaUri" class="small text-break mt-2"></div>
+          </div>
+          <label class="form-label" for="adminMfaCode">Authenticator or recovery code</label>
+          <input id="adminMfaCode" class="form-control" autocomplete="one-time-code" inputmode="numeric" required />
+          <button class="btn btn-primary w-100 mt-3" type="submit">Verify and continue</button>
+          <button id="cancelAdminMfa" class="btn btn-link btn-sm w-100 mt-2" type="button">Back to login</button>
+          <div id="adminMfaStatus" class="login-status alert alert-info d-none"></div>
+        </form>
+
+        <form id="passwordResetRequestForm" class="d-none">
+          <div class="alert alert-info">Enter the email address on your account. If it matches an active account, reset instructions will be sent.</div>
+          <label class="form-label" for="resetRequestEmail">Email address</label>
+          <input id="resetRequestEmail" type="email" class="form-control" autocomplete="email" required />
+          <button class="btn btn-primary w-100 mt-3" type="submit">Send reset link</button>
+          <button class="btn btn-link btn-sm w-100 mt-2" data-back-to-login type="button">Back to login</button>
+          <div id="passwordResetRequestStatus" class="login-status alert alert-info d-none"></div>
+        </form>
+
+        <form id="passwordResetConfirmForm" class="d-none">
+          <div class="alert alert-info">Choose a new password with at least 12 characters, including upper-case, lower-case, and a number.</div>
+          <input id="passwordResetToken" type="hidden" />
+          <label class="form-label" for="resetNewPassword">New password</label>
+          <input id="resetNewPassword" type="password" class="form-control" minlength="12" autocomplete="new-password" required />
+          <button class="btn btn-primary w-100 mt-3" type="submit">Reset password</button>
+          <button class="btn btn-link btn-sm w-100 mt-2" data-back-to-login type="button">Back to login</button>
+          <div id="passwordResetConfirmStatus" class="login-status alert alert-info d-none"></div>
         </form>
 
         <form id="signupForm" class="d-none">

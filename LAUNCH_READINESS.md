@@ -2,7 +2,7 @@
 
 ## Status
 
-**Not ready for production deployment.** Public production ordering remains off by default and requires an explicit deployment opt-in, an enabled admin setting, and manual payment/order confirmation. Menu prices, GST, dated Tamil Nadu market pricing, EOD costing, and measured forecast validation are implemented. Production deployment, production Redis, external alert delivery, and owner-dependent checkout integrations remain unverified or unconfigured.
+**Not ready for production deployment.** The six identified code-level gaps (zero GST, channel preferences, outbox operations, ticket email alerts, password recovery, and administrator MFA) have been implemented and have focused regression tests. Public production ordering remains off by default and requires an explicit deployment opt-in, an enabled admin setting, and manual payment/order confirmation. Production deployment, production Redis, external alert delivery, and owner-dependent checkout integrations remain unverified or unconfigured.
 
 ## Completed technical work
 
@@ -21,19 +21,22 @@
 - **Monitoring:** Server errors, job failures, and successful operational job events use a vendor-neutral adapter with safe logging fallback. Configure `MONITORING_WEBHOOK_URL` and optionally `MONITORING_WEBHOOK_TOKEN` to deliver events to an owner-selected HTTPS endpoint; external delivery is not configured.
 - **Configuration:** Business timezone/cutoff, contact data, order confirmation/payment mode, expense categories, staff permissions, operational policies, Redis, backup settings, market-provider fallback, and monitoring are configurable. No external prices or business policies were fabricated. Public ordering defaults off in staging/production pending delivery, payment, confirmation, and refund policies.
 - **Customer operations:** Order notifications use a transactional outbox with retry scheduling; support replies work in the customer UI, new tickets alert staff in-app, and the admin ticket queue is paginated. Account exports include order/ticket details and account notifications; account deletion removes the user and linked outbox records while anonymizing historical orders.
-- **Account security gap:** Customers can change a known password, but there is no self-service forgotten-password recovery flow or administrator multi-factor authentication.
-- **Communication preferences:** Customer preferences are stored, but order email/SMS delivery does not yet use them to suppress channels.
-- **Known release blocker:** A configured GST rate of `0` is accepted, but truthy fallbacks in checkout and order/invoice calculations replace it with `18`. Correct these fallbacks or reject zero GST consistently before relying on zero-rated orders.
+- **Order communication preferences:** Customers can independently opt in/out of email and SMS order status messages. Disabled channels are not queued; in-app notifications remain available.
+- **Notification operations:** Admin Settings lists paginated outbox records with masked recipients and message previews, and permits audited requeue of exhausted failures only. Retries are at-least-once and can duplicate after provider acceptance.
+- **Support email alerts:** New tickets send a short alert to active ticket-management admins after the ticket is committed. SMTP delivery failures are reported and included in the API result; attachments and complaint text are not included in the alert.
+- **Password recovery:** Reset requests use a generic response, per-IP/per-identity rate limits, one-time SHA-256 token hashes, bounded expiry, trusted `PUBLIC_APP_URL` links, password policy validation, and session-version revocation.
+- **Administrator MFA:** Admin sign-in requires MFA by default outside development/test. TOTP secrets are encrypted using a separate `MFA_ENCRYPTION_KEY`; short-lived one-use scoped challenges, replay-protected TOTP, and one-time hashed recovery codes are implemented.
+- **Zero-rate GST:** Checkout, order ledger/refund calculations, and invoice generation preserve a configured `0%` rate.
 
 ## Validation and actual results
 
-- **Backend:** `pytest backend/tests -q` — **107 passed, 2 warnings**. Remaining warnings are dependency deprecations.
+- **Backend:** `pytest backend/tests -q` — **114 passed, 2 warnings**. Remaining warnings are existing dependency deprecations.
 - **Security/readiness coverage:** Tests cover cookie sessions and CSRF, bearer compatibility, RBAC, production configuration guards, Redis limiter behavior/fail-closed behavior, liveness/readiness, missing/behind schema states, deployable security headers, backup retention/SQLite restore, and disposable PostgreSQL restore guards.
 - **Frontend syntax:** `node --check` passed for every `frontend/js/*.js` file.
 - **Browser smoke test:** A fresh test-only server and SQLite database were used. All **18 tested public/admin page routes returned HTTP 200**. No same-origin HTTP errors, failed same-origin requests, page exceptions, or console errors were observed. Login established a working cookie session; the bearer token was absent from localStorage; an external redirect target fell back to the dashboard. The favicon resolved successfully, the cart indicator appeared on all five public pages, and a malicious-looking dish name rendered as text rather than injected markup.
-- **Latest support browser check:** On 2026-12-12, a test customer logged in, submitted a ticket reply, and saw it persist; an admin loaded the paginated queue and opened ticket details. This was a targeted workflow check, not a full cross-browser/device acceptance pass.
+- **Browser smoke test:** A fresh test-only server and isolated SQLite database were used. Login, forgot/reset form transitions, admin Settings, MFA status, and the notification outbox rendered and loaded successfully. The earlier support-ticket browser check confirmed customer replies and the paginated admin queue. These are targeted checks, not a full cross-browser/device acceptance pass.
 - **Market/EOD/forecast:** Focused tests cover per-quintal conversion, provider fallback, fixed GST, no duplicate SOP costing, missing-price profit suppression, and saved-forecast validation.
-- **Migrations and PostgreSQL:** PostgreSQL offline SQL generation passed through the new `20261212_0006` outbox migration. A full historical SQLite upgrade is blocked by an older migration that uses PostgreSQL-only `ALTER COLUMN ... TYPE`. A local PostgreSQL backup was restored and verified against the Alembic revision in a disposable test database, then that database was removed. Use a newly provisioned staging database for a live migration rehearsal.
+- **Migrations and PostgreSQL:** PostgreSQL offline SQL generation passed through the new `20261213_0007` secure customer/admin workflows migration. A full historical SQLite upgrade is blocked by an older migration that uses PostgreSQL-only `ALTER COLUMN ... TYPE`. A local PostgreSQL backup was restored and verified against the Alembic revision in a disposable test database, then that database was removed. Use a newly provisioned staging database for a live migration rehearsal.
 - **Redis:** Redis server binaries/service were not available locally. Limiter atomicity and failure behavior were tested with fakes; no live Redis integration test was possible.
 - **Test isolation:** Backend tests now honor an explicitly supplied test database URL while keeping the test deployment mode, so verification can use a fresh `*_test.db` instead of reusing an existing test file.
 
@@ -67,9 +70,6 @@ Provide/approve these before production use; none were guessed:
 - External monitoring/error-alert delivery until an owner endpoint/token is configured.
 - Automated backup/mandi task execution beyond the locally verified backup/restore; task runs require the current user to be signed in.
 - Payment gateway (out of scope), production provider credentials, external admin alert delivery, and production order/notification scheduler configuration.
-- An operator-facing way to inspect and manually requeue notifications after they exhaust retries; exhausted records are monitored but remain failed.
-- Self-service forgotten-password recovery and administrator multi-factor authentication.
-- Enforcing saved customer communication preferences for order email/SMS.
 - Final approved business policies and timezone/service-day cutoff.
 
 ## Safe release sequence
@@ -77,5 +77,5 @@ Provide/approve these before production use; none were guessed:
 1. Supply owner decisions and provision deployment secrets/services out of band.
 2. Run migrations and verify backup/restore on a newly provisioned disposable PostgreSQL staging database; confirm `/health/ready` reports the current Alembic revision and connected Redis.
 3. Configure and test confirmation/payment, delivery, customer policies, contact routing, staff permissions, and an owner-approved monitoring webhook. Review the installed local backup/mandi task schedules.
-4. Configure and verify SMTP and/or Twilio plus the scheduled notification retry job. Enable public ordering only after prices, policies, manual payment/confirmation, and production checkout are approved and end-to-end tested.
+4. Configure and verify SMTP and/or Twilio, `PUBLIC_APP_URL`, `MFA_ENCRYPTION_KEY`, and the scheduled notification retry job. Enroll every administrator in MFA. Enable public ordering only after prices, policies, manual payment/confirmation, and production checkout are approved and end-to-end tested.
 5. Deploy only with owner approval. No deployment, purchase, subscription, external account connection, or production database operation was performed here.

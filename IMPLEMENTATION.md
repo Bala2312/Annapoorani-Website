@@ -1201,6 +1201,12 @@ The QA data used for live synchronization verification was removed.
 - Admin refund rejection/processing.
 - Professional printable order receipts/invoices using captured order pricing, tax, and fee values.
 - Transactional order email/SMS outbox with exponential-backoff retries and in-app order notifications.
+- Independent customer email/SMS opt-ins honored when order outbox messages are created.
+- Admin-only, paginated order-notification inspection with masked recipients, audit-logged retry of exhausted messages, and duplicate-delivery warning.
+- Admin email alerts for new support tickets, with provider failure reporting and in-app fallback alerts.
+- Rate-limited, generic-response password recovery using expiring one-time hashed tokens and session revocation.
+- Administrator TOTP MFA with encrypted secrets, one-use scoped challenges, replay protection, and one-time recovery codes.
+- Correct `0%` GST handling in checkout, order/refund calculations, and invoices.
 - Customer password change, email/phone re-verification, account data export, and permanent account deletion with historical order anonymization.
 - Customer support tickets with private image attachments, customer/admin replies, staff in-app alerts, paginated admin queue, resolution, and feedback-gated closure.
 - Sales ledger.
@@ -1218,6 +1224,7 @@ The QA data used for live synchronization verification was removed.
 - Dietary preferences.
 - Allergy notes.
 - Communication preferences.
+- Email and SMS order status notification preferences.
 - Saved addresses.
 - Default address at checkout.
 - Allergy dish warnings.
@@ -1295,16 +1302,11 @@ Saved at service lock and compared with measured Chef Log actuals.
 
 The following are outstanding or require owner configuration/production verification:
 
-1. Fix the accepted `0%` GST value being replaced with `18%` by truthy fallbacks in checkout, order totals, and invoice calculations.
-2. Provision production hosting, DNS/TLS, PostgreSQL, Redis over TLS, deployment secrets, and a staging environment.
-3. Apply and rehearse migrations, deployment rollback, backup restore, and readiness checks on staging.
-4. Configure and verify SMTP/Twilio, monitoring delivery, cloud mandi refresh, notification retry, and cloud backup schedules.
-5. Add an operator workflow to inspect/requeue notifications after retry exhaustion; order delivery is at-least-once and can duplicate after a crash.
-6. Add external admin alerts for new support tickets; the current new-ticket alert is in-app. Support email updates are synchronous and do not use the order outbox.
-7. Enforce saved customer communication preferences when selecting email/SMS channels; preferences are stored but currently do not suppress a channel.
-8. Add forgotten-password recovery and administrator multi-factor authentication.
-9. Complete live provider, order/refund, attachment, account export/deletion, browser/mobile, accessibility, load, and security testing.
-10. Decide whether delivery-zone/provider integration, delivery tracking, customer purchase-history recommendations, order editing, automatic model retraining, and data-retention automation are required for launch.
-11. Supply business-approved prices, fees, manual payment/confirmation procedures, invoice address/tax details, and customer policies.
+1. Provision production hosting, DNS/TLS, PostgreSQL, Redis over TLS, deployment secrets, and a staging environment.
+2. Apply and rehearse migrations, deployment rollback, backup restore, and readiness checks on staging.
+3. Configure and verify SMTP/Twilio, monitoring delivery, cloud mandi refresh, notification retry, and cloud backup schedules; enroll all production admins in MFA.
+4. Complete live provider, order/refund, attachment, account export/deletion, browser/mobile, accessibility, load, and security testing.
+5. Decide whether delivery-zone/provider integration, delivery tracking, customer purchase-history recommendations, order editing, automatic model retraining, and data-retention automation are required for launch.
+6. Supply business-approved prices, fees, manual payment/confirmation procedures, invoice address/tax details, and customer policies.
 
 The payment gateway and real refund transfer remain out of scope. See [LAUNCH_READINESS.md](./LAUNCH_READINESS.md) for the current release checklist and [DEPLOYMENT.md](./DEPLOYMENT.md) for setup steps.

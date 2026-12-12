@@ -137,10 +137,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const settings = await window.api.apiRequest('/settings/public');
     publicOrderingEnabled = settings.public_ordering_enabled === true;
-    GST_RATE = Number(settings.gst_rate || 18) / 100;
+    const configuredGstRate = settings.gst_rate === null || settings.gst_rate === undefined || settings.gst_rate === ''
+      ? 18
+      : Number(settings.gst_rate);
+    GST_RATE = (Number.isFinite(configuredGstRate) ? configuredGstRate : 18) / 100;
     DELIVERY_FEE = Number(settings.delivery_fee || 0);
     EXTRA_FEES = settings.extra_fees || {};
-    if (gstLabel) gstLabel.textContent = `GST (${Number(settings.gst_rate || 18).toFixed(2).replace(/\.?0+$/, '')}%)`;
+    if (gstLabel) gstLabel.textContent = `GST (${(Number.isFinite(configuredGstRate) ? configuredGstRate : 18).toFixed(2).replace(/\.?0+$/, '')}%)`;
   } catch (error) {
     console.error('Unable to load public ordering configuration', error);
     showCheckoutNotice(window.ui.sanitizeUserError(error, 'Ordering configuration is unavailable. Orders cannot be submitted.'));

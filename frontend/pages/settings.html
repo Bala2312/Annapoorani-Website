@@ -140,6 +140,64 @@
               </div>
             </div>
           </div>
+          <div class="row g-4 mt-4">
+            <div class="col-12" id="adminMfaCard">
+              <section class="form-card">
+                <h5>Administrator multi-factor authentication</h5>
+                <p id="adminMfaStatus" class="text-muted">Checking MFA status…</p>
+                <div id="adminMfaSetup" class="d-none">
+                  <p class="small text-muted">Add this secret to an authenticator app, then enter its six-digit code to finish setup.</p>
+                  <div class="alert alert-secondary">
+                    <strong>Secret:</strong> <code id="adminMfaSecret"></code>
+                    <div class="small text-break mt-2" id="adminMfaUri"></div>
+                  </div>
+                  <form id="adminMfaConfirmForm" class="row g-2">
+                    <div class="col-md-4"><label class="form-label" for="adminMfaConfirmCode">Authenticator code</label><input id="adminMfaConfirmCode" class="form-control" inputmode="numeric" autocomplete="one-time-code" required /></div>
+                    <div class="col-md-4 d-flex align-items-end"><button class="btn btn-primary" type="submit">Enable MFA</button></div>
+                  </form>
+                </div>
+                <form id="adminMfaStartForm" class="row g-2">
+                  <div class="col-md-4"><label class="form-label" for="adminMfaPassword">Current password</label><input id="adminMfaPassword" type="password" class="form-control" autocomplete="current-password" required /></div>
+                  <div class="col-md-4 d-flex align-items-end"><button class="btn btn-outline-primary" type="submit">Set up authenticator</button></div>
+                </form>
+                <div id="adminMfaRecoveryCodes" class="alert alert-warning d-none mt-3" role="status"></div>
+                <form id="adminMfaDisableForm" class="row g-2 d-none mt-3">
+                  <div class="col-md-4"><label class="form-label" for="adminMfaDisablePassword">Current password</label><input id="adminMfaDisablePassword" type="password" class="form-control" autocomplete="current-password" required /></div>
+                  <div class="col-md-4"><label class="form-label" for="adminMfaDisableCode">Authenticator or recovery code</label><input id="adminMfaDisableCode" class="form-control" required /></div>
+                  <div class="col-md-4 d-flex align-items-end"><button class="btn btn-outline-danger" type="submit">Disable MFA</button></div>
+                </form>
+              </section>
+            </div>
+            <div class="col-12" id="orderNotificationOutboxCard">
+              <section class="table-card">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                  <div>
+                    <h5 class="mb-1">Order notification delivery</h5>
+                    <p class="small text-muted mb-0">Inspect delivery attempts and requeue exhausted messages. Retrying may send a duplicate if a provider accepted an earlier attempt.</p>
+                  </div>
+                  <div class="d-flex gap-2 align-items-center">
+                    <label class="visually-hidden" for="outboxStatusFilter">Delivery status</label>
+                    <select id="outboxStatusFilter" class="form-select form-select-sm">
+                      <option value="">All statuses</option><option value="failed">Failed</option><option value="pending">Pending</option><option value="sending">Sending</option><option value="sent">Sent</option>
+                    </select>
+                    <button id="refreshOrderOutbox" type="button" class="btn btn-sm btn-outline-primary">Refresh</button>
+                  </div>
+                </div>
+                <div id="orderOutboxStatus" class="alert alert-info d-none mt-3" role="status" aria-live="polite"></div>
+                <div class="table-responsive mt-3">
+                  <table class="table align-middle">
+                    <thead><tr><th>Order</th><th>Channel / recipient</th><th>Message</th><th>Status</th><th>Attempts</th><th>Error</th><th>Action</th></tr></thead>
+                    <tbody id="orderOutboxRows"></tbody>
+                  </table>
+                </div>
+                <div class="d-flex justify-content-between align-items-center">
+                  <button id="orderOutboxPrevious" type="button" class="btn btn-sm btn-outline-secondary">Previous</button>
+                  <span id="orderOutboxPage" class="small text-muted"></span>
+                  <button id="orderOutboxNext" type="button" class="btn btn-sm btn-outline-secondary">Next</button>
+                </div>
+              </section>
+            </div>
+          </div>
         </div>
       </main>
     </div>

@@ -17,6 +17,8 @@ class CustomerProfile(Base):
     dietary_preferences: Mapped[str] = mapped_column(Text, default="", nullable=False)
     allergy_notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
     communication_preferences: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    order_email_notifications: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    order_sms_notifications: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="customer_profile")

@@ -14,7 +14,11 @@ def clear_rate_limiters():
     from app.api.auth import (
         login_identifier_limiter,
         login_ip_limiter,
+        mfa_verify_identity_limiter,
+        mfa_verify_ip_limiter,
         otp_ip_limiter,
+        password_reset_identity_limiter,
+        password_reset_ip_limiter,
         otp_phone_limiter,
         otp_verify_ip_limiter,
         otp_verify_phone_limiter,
@@ -29,6 +33,10 @@ def clear_rate_limiters():
         otp_phone_limiter,
         otp_verify_ip_limiter,
         otp_verify_phone_limiter,
+        mfa_verify_identity_limiter,
+        mfa_verify_ip_limiter,
+        password_reset_identity_limiter,
+        password_reset_ip_limiter,
         public_order_limiter,
         contact_change_limiter,
     )
@@ -68,7 +76,7 @@ def db():
             LearningObservation,
             ModelUpdateLog,
         )
-        from app.models.user import User
+        from app.models.user import AdminMFAChallenge, PasswordResetToken, User
         from app.models.contact import ContactEnquiry
         from app.models.user import EmailOTPChallenge
         from app.models.business_config import BusinessSetting
@@ -98,6 +106,8 @@ def db():
         db.query(SupportTicket).delete()
         db.query(ContactEnquiry).delete()
         db.query(EmailOTPChallenge).delete()
+        db.query(PasswordResetToken).delete()
+        db.query(AdminMFAChallenge).delete()
         db.query(PolicyDocument).delete()
         db.query(BusinessSetting).delete()
         db.query(AuditLog).delete()

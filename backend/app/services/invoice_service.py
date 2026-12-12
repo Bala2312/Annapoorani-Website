@@ -30,7 +30,7 @@ def render_order_invoice(
         (Decimal(str(item.unit_price or 0)) * item.quantity for item in order.items),
         Decimal("0"),
     ).quantize(Decimal("0.01"))
-    gst_rate = Decimal(str(order.gst_rate_percent or 18))
+    gst_rate = Decimal(str(order.gst_rate_percent if order.gst_rate_percent is not None else 18))
     gst = (subtotal * gst_rate / Decimal("100")).quantize(Decimal("0.01"))
     delivery_fee = Decimal(str(order.delivery_fee or 0)).quantize(Decimal("0.01"))
     other_fees = Decimal(str(order.other_fees or 0)).quantize(Decimal("0.01"))

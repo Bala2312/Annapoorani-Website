@@ -6,7 +6,7 @@ from app.db.database import SessionLocal
 from app.main import app
 from app.models.notification import Notification
 from app.models.role import Role
-from app.models.user import User
+from app.models.user import AdminMFAChallenge, PasswordResetToken, User
 
 
 @pytest.fixture
@@ -20,6 +20,8 @@ def clean_db():
     db = SessionLocal()
     try:
         db.query(Notification).delete()
+        db.query(PasswordResetToken).delete()
+        db.query(AdminMFAChallenge).delete()
         db.query(User).delete()
         db.query(Role).delete()
         db.commit()

@@ -11,6 +11,8 @@ Implemented:
 - Startup guards that permit destructive reset only for explicitly opted-in test SQLite, with no automatic demo-data seeding
 - HttpOnly cookie sessions, signed double-submit CSRF protection, bearer-token API compatibility, and retained RBAC checks
 - Customer order email/SMS status notifications, account contact re-verification, password changes, account export/deletion, printable order receipts, and customer-support tickets with private image attachments and feedback-gated closure
+- Zero-rated GST support, per-channel order notification opt-ins, admin outbox inspection/retry, and email alerts for new support tickets
+- Generic, rate-limited password recovery and administrator TOTP MFA with one-time recovery codes
 - Content Security Policy, secure response headers, frontend output escaping, and a tracked favicon
 - Separate liveness and database-readiness endpoints, including production Alembic revision and Redis checks
 - Configurable public-order/login/OTP rate limits with an atomic Redis sliding-window backend for deployable environments
@@ -19,8 +21,8 @@ Implemented:
 
 Not production-ready:
 - Public ordering stays disabled by default in staging/production. It can be enabled only with the deployment opt-in, an enabled admin setting, and manual payment/order confirmation; fees and owner-approved checkout/refund policies still require configuration. No payment gateway is included.
-- A GST rate of `0` is currently accepted but truthy fallbacks in checkout and order/invoice calculations replace it with `18`; fix or disallow zero before supporting zero-rated orders.
-- Customer communication preferences are stored but are not yet applied to order email/SMS delivery; forgotten-password recovery and administrator MFA are also not implemented.
+- Production email/SMS delivery, password recovery, and support alerts require owner-configured, verified SMTP/Twilio destinations. Admin MFA is required by default in staging/production; set `PUBLIC_APP_URL` and a separate `MFA_ENCRYPTION_KEY` in the deployment secret store and enroll every admin before cutover.
+- Order notification delivery is at-least-once. Admins can inspect and requeue exhausted messages in Settings; requeues are audited and may result in duplicates if a provider accepted an earlier attempt.
 - Deployable environments require an owner-provisioned TLS Redis URL (`rediss://`); Redis outages fail rate-limited requests closed and cause readiness to fail.
 - Windows backup and mandi refresh tasks are installed locally; the backup uses `%LOCALAPPDATA%\AnnapooraniBackups` with 24-hour retention. PostgreSQL restore rehearsal still requires an accessible disposable database.
 - External webhook delivery requires an owner-provisioned HTTPS endpoint/token. SMS, payment, and customer-contact integrations remain unconfigured.
@@ -43,7 +45,7 @@ Not production-ready:
 
 ## Environment variables
 
-Use `.env.example` as a safe local-development template. It contains no production credentials. Deployable environments require PostgreSQL, a unique secret of at least 32 characters, explicit CORS/CSP origins, and owner-approved business configuration. `APP_ENV` and `DEPLOYMENT_ENV` must match in staging and production. Set `RATE_LIMIT_BACKEND=redis` and an owner-provisioned TLS `REDIS_URL=rediss://...`; never use a development memory backend in a deployable environment. Test mode requires an explicit SQLite URL ending in `*_test.db` or `*_test.sqlite3`, plus `ALLOW_TEST_DATABASE_RESET=true`. Test mode cannot run with a staging/production deployment setting.
+Use `.env.example` as a safe local-development template. It contains no production credentials. Deployable environments require PostgreSQL, unique `SECRET_KEY` and `MFA_ENCRYPTION_KEY` values of at least 32 characters, HTTPS `PUBLIC_APP_URL`, explicit CORS/CSP origins, and owner-approved business configuration. `APP_ENV` and `DEPLOYMENT_ENV` must match in staging and production. Set `ADMIN_MFA_REQUIRED=true`, `RATE_LIMIT_BACKEND=redis`, and an owner-provisioned TLS `REDIS_URL=rediss://...`; never use a development memory backend in a deployable environment. Configure `CUSTOMER_PASSWORD_RESET_TTL_MINUTES` between 5 and 120 and verified SMTP so reset messages can be delivered. Test mode requires an explicit SQLite URL ending in `*_test.db` or `*_test.sqlite3`, plus `ALLOW_TEST_DATABASE_RESET=true`. Test mode cannot run with a staging/production deployment setting.
 
 ## Run locally
 

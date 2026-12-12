@@ -21,7 +21,7 @@ from app.models.audit import AuditLog
 from app.models.order import Order
 from app.models.order_notification import OrderNotificationOutbox
 from app.models.recipe import RecipeSOP
-from app.models.user import EmailOTPChallenge, OTPChallenge, User
+from app.models.user import AdminMFAChallenge, EmailOTPChallenge, OTPChallenge, PasswordResetToken, User
 from app.models.support import SupportTicket
 from app.models.notification import Notification
 from app.core.permissions import Role
@@ -43,6 +43,8 @@ class ProfileUpdate(BaseModel):
     dietary_preferences: str = Field(default="", max_length=500)
     allergy_notes: str = Field(default="", max_length=1000)
     communication_preferences: str = Field(default="", max_length=500)
+    order_email_notifications: bool | None = None
+    order_sms_notifications: bool | None = None
 
 
 class AddressInput(BaseModel):
@@ -158,6 +160,8 @@ def get_profile(
             "dietary_preferences": profile.dietary_preferences,
             "allergy_notes": profile.allergy_notes,
             "communication_preferences": profile.communication_preferences,
+            "order_email_notifications": profile.order_email_notifications,
+            "order_sms_notifications": profile.order_sms_notifications,
         },
         "addresses": [
             {
@@ -193,6 +197,10 @@ def update_profile(
     profile.dietary_preferences = payload.dietary_preferences.strip()
     profile.allergy_notes = payload.allergy_notes.strip()
     profile.communication_preferences = payload.communication_preferences.strip()
+    if payload.order_email_notifications is not None:
+        profile.order_email_notifications = payload.order_email_notifications
+    if payload.order_sms_notifications is not None:
+        profile.order_sms_notifications = payload.order_sms_notifications
     profile.updated_at = datetime.now(timezone.utc)
     db.commit()
     return get_profile(db=db, current_user=current_user)
@@ -390,6 +398,15 @@ def change_password(
         raise HTTPException(status_code=422, detail="Choose a password you have not used before.")
     current_user.password_hash = hash_password(payload.new_password)
     current_user.token_version += 1
+    now = datetime.now(timezone.utc)
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == current_user.id,
+        PasswordResetToken.consumed_at.is_(None),
+    ).update({"consumed_at": now}, synchronize_session=False)
+    db.query(AdminMFAChallenge).filter(
+        AdminMFAChallenge.user_id == current_user.id,
+        AdminMFAChallenge.consumed_at.is_(None),
+    ).update({"consumed_at": now}, synchronize_session=False)
     db.commit()
     response.delete_cookie(SESSION_COOKIE_NAME, path="/", secure=SESSION_COOKIE_SECURE, httponly=True, samesite="lax")
     response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=SESSION_COOKIE_SECURE, samesite="lax")
@@ -426,6 +443,8 @@ def export_account_data(
             "dietary_preferences": profile.dietary_preferences,
             "allergy_notes": profile.allergy_notes,
             "communication_preferences": profile.communication_preferences,
+            "order_email_notifications": profile.order_email_notifications,
+            "order_sms_notifications": profile.order_sms_notifications,
         } if profile else None,
         "addresses": [
             {
@@ -556,6 +575,8 @@ def delete_account(
         db.query(EmailOTPChallenge).filter(EmailOTPChallenge.email == old_email).delete()
     if old_phone:
         db.query(OTPChallenge).filter(OTPChallenge.mobile_number == old_phone).delete()
+    db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user_id).delete()
+    db.query(AdminMFAChallenge).filter(AdminMFAChallenge.user_id == user_id).delete()
     db.query(Notification).filter(Notification.user_id == user_id).delete()
     db.query(AuditLog).filter(AuditLog.actor_user_id == user_id).update(
         {"actor_user_id": None, "payload": "{}"}

@@ -37,6 +37,31 @@ def create_access_token(subject: str, expires_delta: int | None = None, token_ve
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
+def create_scoped_token(subject: str, purpose: str, expires_delta: int = 300) -> str:
+    expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_delta)
+    return jwt.encode(
+        {
+            "sub": subject,
+            "purpose": purpose,
+            "jti": secrets.token_urlsafe(16),
+            "exp": expires_at,
+        },
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
+
+
+def decode_scoped_token(token: str, purpose: str) -> str | None:
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    subject = payload.get("sub")
+    if payload.get("purpose") != purpose or not isinstance(subject, str) or not subject:
+        return None
+    return subject
+
+
 def create_csrf_token() -> str:
     nonce = secrets.token_urlsafe(32)
     signature = hmac.new(SECRET_KEY.encode("utf-8"), nonce.encode("utf-8"), hashlib.sha256).digest()
@@ -89,7 +114,7 @@ def _get_user_from_token(token: str, db: Session) -> User:
         ) from exc
 
     username = payload.get("sub")
-    if not username:
+    if not username or "purpose" in payload:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token subject",

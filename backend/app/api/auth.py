@@ -1,5 +1,9 @@
 import os
+import hashlib
+import json
+import secrets
 from typing import Literal
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
@@ -13,6 +17,8 @@ from app.core.security import (
     SESSION_COOKIE_SECURE,
     create_access_token,
     create_csrf_token,
+    create_scoped_token,
+    decode_scoped_token,
     get_current_user,
     hash_password,
     verify_password,
@@ -23,19 +29,30 @@ from app.core.config import (
     ADMIN_VERIFICATION_PHONE,
     ALLOW_STAFF_REGISTRATION,
     APP_ENV,
+    ADMIN_MFA_REQUIRED,
     AUTH_RATE_LIMIT,
     AUTH_RATE_WINDOW_SECONDS,
+    CUSTOMER_PASSWORD_RESET_TTL_MINUTES,
+    PUBLIC_APP_URL,
     OTP_RATE_LIMIT,
     SMS_CONFIGURED,
 )
 from app.core.rate_limit import RateLimiter, RateLimitBackendUnavailable, create_rate_limiter
 from app.db.session import get_db
 from app.models.role import Role as RoleModel
-from app.models.user import User
+from app.models.user import AdminMFAChallenge, PasswordResetToken, User
 from app.services.sms_service import SMSService
 from app.services.audit_service import AuditService
 from app.services.email_service import EmailService
 from app.core.security import require_permission
+from app.core.mfa import (
+    decrypt_totp_secret,
+    encrypt_totp_secret,
+    generate_totp_secret,
+    matching_totp_counter,
+    totp_uri,
+)
+from app.ops.monitoring import report_message
 
 router = APIRouter()
 login_ip_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "login-ip")
@@ -44,11 +61,160 @@ otp_ip_limiter = create_rate_limiter(OTP_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "
 otp_phone_limiter = create_rate_limiter(OTP_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "otp-phone")
 otp_verify_ip_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "otp-verify-ip")
 otp_verify_phone_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "otp-verify-phone")
+password_reset_ip_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "password-reset-ip")
+password_reset_identity_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "password-reset-identity")
+mfa_verify_ip_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "mfa-verify-ip")
+mfa_verify_identity_limiter = create_rate_limiter(AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS, "mfa-verify-identity")
 
 
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=2, max_length=100)
     password: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(..., min_length=32, max_length=256)
+    new_password: str = Field(..., min_length=12, max_length=128)
+
+
+class MFASetupRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+
+
+class MFACodeRequest(BaseModel):
+    code: str = Field(..., min_length=6, max_length=64)
+
+
+class MFAChallengeRequest(BaseModel):
+    challenge_token: str = Field(..., min_length=32, max_length=2048)
+    code: str = Field(..., min_length=6, max_length=64)
+
+
+class MFAEnrollmentChallengeRequest(BaseModel):
+    challenge_token: str = Field(..., min_length=32, max_length=2048)
+
+
+class MFADisableRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    code: str = Field(..., min_length=6, max_length=64)
+
+
+def _is_admin(user: User) -> bool:
+    return bool(user.role and user.role.name == Role.ADMIN.value)
+
+
+def _issue_session(user: User, response: Response, db: Session) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    AuditService.write_log(db, action="login", entity_type="user", entity_id=user.id, actor_user_id=user.id, details={})
+    db.commit()
+    access_token = create_access_token(user.username, token_version=user.token_version)
+    response.set_cookie(
+        SESSION_COOKIE_NAME,
+        access_token,
+        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        httponly=True,
+        secure=SESSION_COOKIE_SECURE,
+        samesite="lax",
+        path="/",
+    )
+    response.set_cookie(
+        CSRF_COOKIE_NAME,
+        create_csrf_token(),
+        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        httponly=False,
+        secure=SESSION_COOKIE_SECURE,
+        samesite="lax",
+        path="/",
+    )
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": {
+            "username": user.username,
+            "role": user.role.name if user.role else "staff",
+            "name": user.full_name,
+            "id": user.id,
+        },
+    }
+
+
+def _issue_admin_challenge(db: Session, user: User, purpose: str) -> str:
+    now = datetime.now(timezone.utc)
+    db.query(AdminMFAChallenge).filter(
+        (AdminMFAChallenge.expires_at <= now) | AdminMFAChallenge.consumed_at.is_not(None)
+    ).delete(synchronize_session=False)
+    token = create_scoped_token(str(user.id), purpose, expires_delta=300)
+    db.add(
+        AdminMFAChallenge(
+            user_id=user.id,
+            token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            purpose=purpose,
+            expires_at=now + timedelta(minutes=5),
+        )
+    )
+    db.commit()
+    return token
+
+
+def _find_admin_challenge(db: Session, token: str, purpose: str) -> tuple[User, AdminMFAChallenge]:
+    subject = decode_scoped_token(token, purpose)
+    if subject is None or not subject.isdigit():
+        raise HTTPException(status_code=401, detail="Invalid or expired administrator verification.")
+    challenge = (
+        db.query(AdminMFAChallenge)
+        .filter(
+            AdminMFAChallenge.token_hash == hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            AdminMFAChallenge.purpose == purpose,
+            AdminMFAChallenge.consumed_at.is_(None),
+        )
+        .with_for_update()
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    expires_at = challenge.expires_at if challenge else None
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if challenge is None or expires_at <= now or challenge.user_id != int(subject):
+        raise HTTPException(status_code=401, detail="Invalid or expired administrator verification.")
+    user = db.get(User, challenge.user_id)
+    if user is None or not user.is_active or not _is_admin(user):
+        raise HTTPException(status_code=401, detail="Invalid or expired administrator verification.")
+    return user, challenge
+
+
+def _require_mfa_rate_limit(request: Request, identity: str) -> None:
+    _enforce_rate_limit(request, identity, mfa_verify_ip_limiter, mfa_verify_identity_limiter)
+
+
+def _validate_password(password: str) -> None:
+    if (
+        len(password) < 12
+        or not any(char.isupper() for char in password)
+        or not any(char.islower() for char in password)
+        or not any(char.isdigit() for char in password)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Password must be at least 12 characters and include upper-case, lower-case, and a number.",
+        )
+
+
+def _start_mfa_enrollment(user: User) -> dict:
+    expiry = user.mfa_pending_expires_at
+    if expiry and expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    if user.mfa_pending_secret_encrypted and expiry and expiry > datetime.now(timezone.utc):
+        secret = decrypt_totp_secret(user.mfa_pending_secret_encrypted)
+    else:
+        secret = generate_totp_secret()
+        user.mfa_pending_secret_encrypted = encrypt_totp_secret(secret)
+        user.mfa_pending_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    return {"secret": secret, "otpauth_uri": totp_uri(secret, user.email or user.username)}
 
 
 class RegisterRequest(BaseModel):
@@ -178,38 +344,317 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         raise HTTPException(status_code=401, detail="Invalid username or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is inactive")
-    AuditService.write_log(db, action="login", entity_type="user", entity_id=user.id, actor_user_id=user.id, details={})
-    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    if _is_admin(user) and (user.mfa_enabled or ADMIN_MFA_REQUIRED):
+        purpose = "admin_mfa_login" if user.mfa_enabled else "admin_mfa_enroll"
+        challenge = _issue_admin_challenge(db, user, purpose)
+        return {
+            "mfa_required": user.mfa_enabled,
+            "mfa_setup_required": not user.mfa_enabled,
+            "challenge_token": challenge,
+        }
+    return _issue_session(user, response, db)
 
-    access_token = create_access_token(user.username, token_version=user.token_version)
-    response.set_cookie(
-        SESSION_COOKIE_NAME,
-        access_token,
-        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        httponly=True,
-        secure=SESSION_COOKIE_SECURE,
-        samesite="lax",
-        path="/",
+
+@router.post("/password-reset/request")
+def request_password_reset(
+    payload: PasswordResetRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    normalized_email = payload.email.lower()
+    _enforce_rate_limit(
+        request,
+        normalized_email,
+        password_reset_ip_limiter,
+        password_reset_identity_limiter,
     )
-    response.set_cookie(
-        CSRF_COOKIE_NAME,
-        create_csrf_token(),
-        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        httponly=False,
-        secure=SESSION_COOKIE_SECURE,
-        samesite="lax",
-        path="/",
-    )
+    user = db.query(User).filter(User.email == normalized_email, User.is_active.is_(True)).first()
+    now = datetime.now(timezone.utc)
+    db.query(PasswordResetToken).filter(
+        (PasswordResetToken.expires_at <= now) | PasswordResetToken.consumed_at.is_not(None)
+    ).delete(synchronize_session=False)
+    if user and EmailService.is_configured():
+        db.query(PasswordResetToken).filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.consumed_at.is_(None),
+        ).update({"consumed_at": now}, synchronize_session=False)
+        token = secrets.token_urlsafe(32)
+        db.add(
+            PasswordResetToken(
+                user_id=user.id,
+                token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                expires_at=now + timedelta(minutes=CUSTOMER_PASSWORD_RESET_TTL_MINUTES),
+            )
+        )
+        db.commit()
+        reset_url = f"{PUBLIC_APP_URL}/pages/login.html#reset_token={token}"
+        try:
+            EmailService.send_email(
+                recipient=user.email,
+                subject="Reset your Annapoorani account password",
+                body=(
+                    "A password reset was requested for your account. "
+                    f"Use this one-time link within {CUSTOMER_PASSWORD_RESET_TTL_MINUTES} minutes:\n{reset_url}\n"
+                    "If you did not request this, you can ignore this email."
+                ),
+            )
+        except Exception as exc:
+            report_message(
+                "Customer password reset email delivery failed.",
+                {"error_type": type(exc).__name__},
+            )
     return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "user": {
-            "username": user.username,
-            "role": user.role.name if user.role else "staff",
-            "name": user.full_name,
-            "id": user.id,
-        },
+        "message": "If an active account matches that email address, password reset instructions will be sent."
     }
+
+
+@router.post("/password-reset/confirm")
+def confirm_password_reset(
+    payload: PasswordResetConfirm,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    _validate_password(payload.new_password)
+    token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
+    _enforce_rate_limit(
+        request,
+        token_hash,
+        password_reset_ip_limiter,
+        password_reset_identity_limiter,
+    )
+    reset = (
+        db.query(PasswordResetToken)
+        .filter(PasswordResetToken.token_hash == token_hash, PasswordResetToken.consumed_at.is_(None))
+        .with_for_update()
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    expires_at = reset.expires_at if reset else None
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if reset is None or expires_at <= now:
+        raise HTTPException(status_code=400, detail="This password reset link is invalid or expired.")
+    user = db.get(User, reset.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=400, detail="This password reset link is invalid or expired.")
+    reset.consumed_at = now
+    user.password_hash = hash_password(payload.new_password)
+    user.token_version += 1
+    db.query(AdminMFAChallenge).filter(
+        AdminMFAChallenge.user_id == user.id,
+        AdminMFAChallenge.consumed_at.is_(None),
+    ).update({"consumed_at": now}, synchronize_session=False)
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.consumed_at.is_(None),
+    ).update({"consumed_at": now}, synchronize_session=False)
+    AuditService.write_log(
+        db,
+        action="password_reset",
+        entity_type="user",
+        entity_id=user.id,
+        actor_user_id=user.id,
+        details={},
+    )
+    db.commit()
+    return {"message": "Password reset successfully. You can now sign in with your new password."}
+
+
+def _consume_recovery_code(user: User, submitted_code: str) -> bool:
+    hashes = json.loads(user.mfa_recovery_codes or "[]")
+    candidate = hashlib.sha256(submitted_code.encode("utf-8")).hexdigest()
+    for index, code_hash in enumerate(hashes):
+        if secrets.compare_digest(candidate, code_hash):
+            hashes.pop(index)
+            user.mfa_recovery_codes = json.dumps(hashes)
+            return True
+    return False
+
+
+def _valid_totp_or_recovery(user: User, encrypted_secret: str, code: str) -> bool:
+    counter = matching_totp_counter(decrypt_totp_secret(encrypted_secret), code)
+    if counter is not None:
+        if user.mfa_last_totp_counter is not None and counter <= user.mfa_last_totp_counter:
+            return False
+        user.mfa_last_totp_counter = counter
+        return True
+    return _consume_recovery_code(user, code)
+
+
+def _enable_mfa(user: User) -> list[str]:
+    if not user.mfa_pending_secret_encrypted:
+        raise HTTPException(status_code=409, detail="Start administrator MFA enrollment first.")
+    expiry = user.mfa_pending_expires_at
+    if expiry and expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    if expiry is None or expiry <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="Administrator MFA enrollment has expired. Start again.")
+    codes = [secrets.token_urlsafe(12) for _ in range(8)]
+    user.mfa_secret_encrypted = user.mfa_pending_secret_encrypted
+    user.mfa_pending_secret_encrypted = None
+    user.mfa_pending_expires_at = None
+    user.mfa_recovery_codes = json.dumps(
+        [hashlib.sha256(code.encode("utf-8")).hexdigest() for code in codes]
+    )
+    user.mfa_enabled = True
+    return codes
+
+
+@router.get("/admin/mfa/status")
+def admin_mfa_status(current_user: User = Depends(get_current_user)):
+    if not _is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Administrator access is required.")
+    return {"enabled": current_user.mfa_enabled, "required": ADMIN_MFA_REQUIRED}
+
+
+@router.post("/admin/mfa/setup")
+def setup_admin_mfa(
+    payload: MFASetupRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    response.headers["Cache-Control"] = "no-store"
+    if not _is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Administrator access is required.")
+    if current_user.mfa_enabled:
+        raise HTTPException(status_code=409, detail="Administrator MFA is already enabled.")
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=401, detail="Current password is incorrect.")
+    enrollment = _start_mfa_enrollment(current_user)
+    db.commit()
+    return enrollment
+
+
+@router.post("/admin/mfa/confirm")
+def confirm_admin_mfa(
+    payload: MFACodeRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    if not _is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Administrator access is required.")
+    if not current_user.mfa_pending_secret_encrypted:
+        raise HTTPException(status_code=409, detail="Start administrator MFA enrollment first.")
+    pending_secret = decrypt_totp_secret(current_user.mfa_pending_secret_encrypted)
+    _require_mfa_rate_limit(request, str(current_user.id))
+    counter = matching_totp_counter(pending_secret, payload.code)
+    if counter is None:
+        raise HTTPException(status_code=400, detail="Invalid authenticator code.")
+    current_user.mfa_last_totp_counter = counter
+    recovery_codes = _enable_mfa(current_user)
+    AuditService.write_log(
+        db,
+        action="admin_mfa_enabled",
+        entity_type="user",
+        entity_id=current_user.id,
+        actor_user_id=current_user.id,
+        details={"recovery_code_count": len(recovery_codes)},
+    )
+    db.commit()
+    return {"enabled": True, "recovery_codes": recovery_codes}
+
+
+@router.post("/admin/mfa/setup-login")
+def setup_admin_mfa_from_login(
+    payload: MFAEnrollmentChallengeRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    user, _ = _find_admin_challenge(db, payload.challenge_token, "admin_mfa_enroll")
+    enrollment = _start_mfa_enrollment(user)
+    db.commit()
+    return enrollment
+
+
+@router.post("/admin/mfa/confirm-login")
+def confirm_admin_mfa_from_login(
+    payload: MFAChallengeRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    user, challenge = _find_admin_challenge(db, payload.challenge_token, "admin_mfa_enroll")
+    _require_mfa_rate_limit(request, str(user.id))
+    if not user.mfa_pending_secret_encrypted:
+        raise HTTPException(status_code=409, detail="Start administrator MFA enrollment first.")
+    secret = decrypt_totp_secret(user.mfa_pending_secret_encrypted)
+    counter = matching_totp_counter(secret, payload.code)
+    if counter is None:
+        raise HTTPException(status_code=400, detail="Invalid authenticator code.")
+    user.mfa_last_totp_counter = counter
+    recovery_codes = _enable_mfa(user)
+    challenge.consumed_at = datetime.now(timezone.utc)
+    result = _issue_session(user, response, db)
+    result["recovery_codes"] = recovery_codes
+    return result
+
+
+@router.post("/admin/mfa/verify-login")
+def verify_admin_mfa_login(
+    payload: MFAChallengeRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    user, challenge = _find_admin_challenge(db, payload.challenge_token, "admin_mfa_login")
+    _require_mfa_rate_limit(request, str(user.id))
+    if not user.mfa_enabled or not user.mfa_secret_encrypted:
+        raise HTTPException(status_code=401, detail="Administrator MFA is not configured.")
+    if not _valid_totp_or_recovery(user, user.mfa_secret_encrypted, payload.code):
+        raise HTTPException(status_code=400, detail="Invalid authenticator or recovery code.")
+    challenge.consumed_at = datetime.now(timezone.utc)
+    return _issue_session(user, response, db)
+
+
+@router.post("/admin/mfa/disable")
+def disable_admin_mfa(
+    payload: MFADisableRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not _is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Administrator access is required.")
+    if ADMIN_MFA_REQUIRED:
+        raise HTTPException(status_code=403, detail="Administrator MFA is required in this deployment.")
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=401, detail="Current password is incorrect.")
+    if not current_user.mfa_enabled or not current_user.mfa_secret_encrypted:
+        raise HTTPException(status_code=409, detail="Administrator MFA is not enabled.")
+    _require_mfa_rate_limit(request, str(current_user.id))
+    if not _valid_totp_or_recovery(current_user, current_user.mfa_secret_encrypted, payload.code):
+        raise HTTPException(status_code=400, detail="Invalid authenticator or recovery code.")
+    current_user.mfa_enabled = False
+    current_user.mfa_secret_encrypted = None
+    current_user.mfa_last_totp_counter = None
+    current_user.mfa_recovery_codes = "[]"
+    AuditService.write_log(
+        db,
+        action="admin_mfa_disabled",
+        entity_type="user",
+        entity_id=current_user.id,
+        actor_user_id=current_user.id,
+        details={},
+    )
+    db.commit()
+    return {"enabled": False}
 
 
 @router.post("/logout")

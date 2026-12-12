@@ -52,6 +52,7 @@ validate_test_startup(
 )
 
 SECRET_KEY = os.getenv("SECRET_KEY", "")
+MFA_ENCRYPTION_KEY = os.getenv("MFA_ENCRYPTION_KEY", "")
 ALGORITHM = os.getenv("ALGORITHM", os.getenv("JWT_ALGORITHM", "HS256"))
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15" if APP_ENV in {"production", "staging"} else "60"))
 POSTGRES_DB = os.getenv("POSTGRES_DB", "cloud_kitchen")
@@ -67,6 +68,39 @@ CORS_ALLOW_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
+PUBLIC_APP_URL = os.getenv(
+    "PUBLIC_APP_URL",
+    CORS_ALLOW_ORIGINS[0] if CORS_ALLOW_ORIGINS else "http://localhost:8000",
+).strip().rstrip("/")
+_public_app = urlsplit(PUBLIC_APP_URL)
+if (
+    _public_app.scheme not in {"http", "https"}
+    or not _public_app.hostname
+    or _public_app.path
+    or _public_app.query
+    or _public_app.fragment
+    or _public_app.username
+    or _public_app.password
+):
+    raise RuntimeError("PUBLIC_APP_URL must be an HTTP(S) origin without a path, query, or credentials.")
+if APP_ENV in {"staging", "production"} and (
+    _public_app.scheme != "https" or PUBLIC_APP_URL not in CORS_ALLOW_ORIGINS
+):
+    raise RuntimeError("Deployable PUBLIC_APP_URL must be HTTPS and included in CORS_ALLOW_ORIGINS.")
+if APP_ENV in {"staging", "production"} and (
+    len(MFA_ENCRYPTION_KEY) < 32 or MFA_ENCRYPTION_KEY == SECRET_KEY
+):
+    raise RuntimeError("MFA_ENCRYPTION_KEY must be a separate private value of at least 32 characters.")
+CUSTOMER_PASSWORD_RESET_TTL_MINUTES = int(os.getenv("CUSTOMER_PASSWORD_RESET_TTL_MINUTES", "30"))
+if CUSTOMER_PASSWORD_RESET_TTL_MINUTES < 5 or CUSTOMER_PASSWORD_RESET_TTL_MINUTES > 120:
+    raise RuntimeError("CUSTOMER_PASSWORD_RESET_TTL_MINUTES must be between 5 and 120.")
+_admin_mfa_required = os.getenv(
+    "ADMIN_MFA_REQUIRED",
+    "false" if APP_ENV in {"development", "test"} else "true",
+).strip().lower()
+if _admin_mfa_required not in {"true", "false"}:
+    raise RuntimeError("ADMIN_MFA_REQUIRED must be either true or false.")
+ADMIN_MFA_REQUIRED = _admin_mfa_required == "true"
 CSP_CONNECT_SRC = [
     origin.strip().rstrip("/")
     for origin in os.getenv("CSP_CONNECT_SRC", ",".join(CORS_ALLOW_ORIGINS)).split(",")

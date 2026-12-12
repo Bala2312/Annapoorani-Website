@@ -34,7 +34,18 @@
               <div class="mb-3"><label class="form-label" for="profileFavorites">Favorite dishes</label><input id="profileFavorites" class="form-control" placeholder="Idli, Dosa" /></div>
               <div class="mb-3"><label class="form-label" for="profileDiet">Dietary preferences</label><textarea id="profileDiet" class="form-control" rows="2"></textarea></div>
               <div class="mb-3"><label class="form-label" for="profileAllergy">Allergy notes</label><textarea id="profileAllergy" class="form-control" rows="3" placeholder="Example: peanuts, milk"></textarea><small class="text-muted">Matched against dish names and ingredients as a reminder. This does not guarantee a dish is allergy-safe.</small></div>
-              <div class="mb-3"><label class="form-label" for="profileCommunication">Communication preferences</label><input id="profileCommunication" class="form-control" placeholder="Email and order updates" /></div>
+              <div class="mb-3"><label class="form-label" for="profileCommunication">Communication preferences</label><input id="profileCommunication" class="form-control" placeholder="Other preferences" /></div>
+              <fieldset class="mb-3">
+                <legend class="form-label fs-6 mb-2">Order status alerts</legend>
+                <div class="form-check">
+                  <input id="orderEmailNotifications" type="checkbox" class="form-check-input" />
+                  <label class="form-check-label" for="orderEmailNotifications">Email updates</label>
+                </div>
+                <div class="form-check">
+                  <input id="orderSmsNotifications" type="checkbox" class="form-check-input" />
+                  <label class="form-check-label" for="orderSmsNotifications">SMS updates</label>
+                </div>
+              </fieldset>
               <button class="btn btn-primary" type="submit">Save profile</button>
             </form>
           </div>

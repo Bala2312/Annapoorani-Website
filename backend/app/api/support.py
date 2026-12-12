@@ -62,6 +62,49 @@ def _email_ticket_update(ticket: SupportTicket, subject: str, message: str) -> s
         return "failed"
 
 
+def _email_new_ticket_admins(db: Session, ticket: SupportTicket) -> str:
+    if APP_ENV == "test":
+        return "test_suppressed"
+    if not EmailService.is_configured():
+        return "not_configured"
+    admins = db.query(User).filter(User.is_active.is_(True)).all()
+    recipients = [
+        admin.email
+        for admin in admins
+        if _can_manage_tickets(admin) and admin.email
+    ]
+    if not recipients:
+        return "no_recipients"
+    customer_name = ticket.user.full_name if ticket.user else "A customer"
+    order_line = f"Related order: #{ticket.order_id}\n" if ticket.order_id else ""
+    body = (
+        f"A new customer support ticket was submitted.\n\n"
+        f"Ticket: #{ticket.id}\n"
+        f"Subject: {ticket.subject}\n"
+        f"Category: {ticket.category}\n"
+        f"Customer: {customer_name}\n"
+        f"{order_line}"
+        f"Open the admin support queue to review the conversation and any attachments."
+    )
+    sent = 0
+    for recipient in recipients:
+        try:
+            EmailService.send_email(
+                recipient=recipient,
+                subject=f"New support ticket #{ticket.id}: {ticket.subject}",
+                body=body,
+            )
+            sent += 1
+        except Exception as exc:
+            report_message(
+                "New support ticket admin email failed.",
+                {"ticket_id": str(ticket.id), "error_type": type(exc).__name__},
+            )
+    if sent == len(recipients):
+        return "sent"
+    return "partial" if sent else "failed"
+
+
 async def _read_attachments(files: list[UploadFile]) -> list[dict]:
     if len(files) > MAX_ATTACHMENTS:
         raise HTTPException(status_code=413, detail=f"You may attach up to {MAX_ATTACHMENTS} images.")
@@ -233,7 +276,12 @@ async def create_ticket(
     db.commit()
     db.refresh(ticket)
     detail = _load_ticket(db, ticket.id)
-    return {"ticket": _ticket_detail(detail), "admin_notified": notified_admins}
+    admin_email_status = _email_new_ticket_admins(db, detail)
+    return {
+        "ticket": _ticket_detail(detail),
+        "admin_notified": notified_admins,
+        "admin_email_status": admin_email_status,
+    }
 
 
 @router.get("/tickets/mine")

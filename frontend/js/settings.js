@@ -9,6 +9,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   const adminProvisionForm = document.querySelector('#adminProvisionForm');
   const adminProvisionStatus = document.querySelector('#adminProvisionStatus');
   const stockMasterLink = document.querySelector('#stockMasterLink');
+  const adminMfaCard = document.querySelector('#adminMfaCard');
+  const outboxCard = document.querySelector('#orderNotificationOutboxCard');
+  let currentUserRole = '';
+  try {
+    currentUserRole = String(JSON.parse(localStorage.getItem('ck_user') || '{}').role || '').toLowerCase();
+  } catch (error) {
+    console.warn('[Settings] Stored user profile is invalid', error);
+  }
 
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
     '&': '&amp;',
@@ -108,6 +116,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       console.warn('[Settings] Stored user profile is invalid', error);
     }
     const role = String(user.role || '').toLowerCase();
+    currentUserRole = role;
     if (stockMasterLink && !['admin', 'manager'].includes(role)) {
       stockMasterLink.style.display = 'none';
     }
@@ -204,4 +213,175 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     });
   }
+
+  if (currentUserRole !== 'admin') {
+    if (adminMfaCard) adminMfaCard.style.display = 'none';
+    if (outboxCard) outboxCard.style.display = 'none';
+    return;
+  }
+
+  const mfaStatus = document.querySelector('#adminMfaStatus');
+  const mfaSetup = document.querySelector('#adminMfaSetup');
+  const mfaStartForm = document.querySelector('#adminMfaStartForm');
+  const mfaConfirmForm = document.querySelector('#adminMfaConfirmForm');
+  const mfaDisableForm = document.querySelector('#adminMfaDisableForm');
+  const recoveryCodes = document.querySelector('#adminMfaRecoveryCodes');
+  let mfaRequired = true;
+
+  try {
+    const result = await window.api.apiRequest('/auth/admin/mfa/status');
+    mfaRequired = Boolean(result.required);
+    if (result.enabled) {
+      mfaStatus.textContent = mfaRequired
+        ? 'MFA is enabled and required for every administrator sign-in.'
+        : 'MFA is enabled for your administrator account.';
+      mfaStartForm.classList.add('d-none');
+      mfaDisableForm.classList.toggle('d-none', mfaRequired);
+    } else {
+      mfaStatus.textContent = result.required
+        ? 'MFA enrollment is required before administrator access can continue.'
+        : 'MFA is not enabled for this administrator account.';
+      mfaStartForm.classList.remove('d-none');
+      mfaDisableForm.classList.add('d-none');
+    }
+  } catch (error) {
+    mfaStatus.textContent = window.ui.sanitizeUserError(error, 'Unable to load administrator MFA status.');
+  }
+
+  mfaStartForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = mfaStartForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      const result = await window.api.apiRequest('/auth/admin/mfa/setup', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: document.querySelector('#adminMfaPassword').value }),
+      });
+      document.querySelector('#adminMfaSecret').textContent = result.secret;
+      document.querySelector('#adminMfaUri').textContent = result.otpauth_uri;
+      mfaSetup.classList.remove('d-none');
+      mfaStatus.textContent = 'Scan or enter the secret in your authenticator app, then verify a current code.';
+    } catch (error) {
+      mfaStatus.textContent = window.ui.sanitizeUserError(error, 'Unable to start MFA enrollment.');
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  mfaConfirmForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = mfaConfirmForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      const result = await window.api.apiRequest('/auth/admin/mfa/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ code: document.querySelector('#adminMfaConfirmCode').value.trim() }),
+      });
+      recoveryCodes.textContent = `Save these one-time recovery codes now. They will not be shown again: ${result.recovery_codes.join(' · ')}`;
+      recoveryCodes.classList.remove('d-none');
+      mfaStatus.textContent = 'Administrator MFA enabled.';
+      mfaSetup.classList.add('d-none');
+      mfaStartForm.classList.add('d-none');
+      mfaDisableForm.classList.toggle('d-none', mfaRequired);
+      mfaConfirmForm.reset();
+    } catch (error) {
+      mfaStatus.textContent = window.ui.sanitizeUserError(error, 'Unable to confirm MFA enrollment.');
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  mfaDisableForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!confirm('Disable administrator MFA for this account?')) return;
+    const submit = mfaDisableForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      await window.api.apiRequest('/auth/admin/mfa/disable', {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: document.querySelector('#adminMfaDisablePassword').value,
+          code: document.querySelector('#adminMfaDisableCode').value.trim(),
+        }),
+      });
+      mfaStatus.textContent = 'Administrator MFA disabled.';
+      mfaDisableForm.classList.add('d-none');
+      mfaStartForm.classList.remove('d-none');
+      mfaDisableForm.reset();
+      recoveryCodes.classList.add('d-none');
+    } catch (error) {
+      mfaStatus.textContent = window.ui.sanitizeUserError(error, 'Unable to disable MFA.');
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  const outboxStatus = document.querySelector('#orderOutboxStatus');
+  const outboxRows = document.querySelector('#orderOutboxRows');
+  const outboxFilter = document.querySelector('#outboxStatusFilter');
+  let outboxPage = 1;
+  const outboxPageSize = 20;
+  let outboxPages = 1;
+
+  async function loadOrderOutbox() {
+    const params = new URLSearchParams({ page: String(outboxPage), page_size: String(outboxPageSize) });
+    if (outboxFilter.value) params.set('status', outboxFilter.value);
+    outboxStatus.textContent = '';
+    outboxStatus.className = 'alert alert-info d-none mt-3';
+    try {
+      const result = await window.api.apiRequest(`/notifications/order-outbox?${params.toString()}`);
+      const rows = result.notifications || [];
+      outboxPages = Math.max(1, Math.ceil((result.total || 0) / outboxPageSize));
+      document.querySelector('#orderOutboxPage').textContent = `Page ${outboxPage} of ${outboxPages} · ${result.total || 0} messages`;
+      document.querySelector('#orderOutboxPrevious').disabled = outboxPage <= 1;
+      document.querySelector('#orderOutboxNext').disabled = outboxPage >= outboxPages;
+      outboxRows.innerHTML = rows.length ? rows.map((row) => `
+        <tr>
+          <td><a href="/pages/orders.html">#${escapeHtml(row.order_id)}</a></td>
+          <td>${escapeHtml(row.channel)}<br><small class="text-muted">${escapeHtml(row.recipient)}</small></td>
+          <td><strong>${escapeHtml(row.subject || 'Order update')}</strong><br><small>${escapeHtml(row.body_preview)}</small></td>
+          <td>${escapeHtml(row.status)}</td>
+          <td>${escapeHtml(row.attempts)}</td>
+          <td>${escapeHtml(row.last_error || '—')}</td>
+          <td>${row.status === 'failed'
+            ? `<button type="button" class="btn btn-sm btn-outline-primary" data-retry-outbox="${Number(row.id)}">Retry</button>`
+            : '—'}</td>
+        </tr>
+      `).join('') : '<tr><td colspan="7" class="text-muted">No order notifications found.</td></tr>';
+      outboxRows.querySelectorAll('[data-retry-outbox]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            await window.api.apiRequest(`/notifications/order-outbox/${encodeURIComponent(button.dataset.retryOutbox)}/retry`, { method: 'POST' });
+            outboxStatus.textContent = 'Notification requeued. The background worker will retry delivery.';
+            outboxStatus.className = 'alert alert-success mt-3';
+            await loadOrderOutbox();
+          } catch (error) {
+            button.disabled = false;
+            outboxStatus.textContent = window.ui.sanitizeUserError(error, 'Unable to retry notification.');
+            outboxStatus.className = 'alert alert-danger mt-3';
+          }
+        });
+      });
+    } catch (error) {
+      outboxRows.innerHTML = `<tr><td colspan="7">${escapeHtml(window.ui.sanitizeUserError(error, 'Unable to load order notifications.'))}</td></tr>`;
+      outboxStatus.textContent = 'Order notification history could not be loaded.';
+      outboxStatus.className = 'alert alert-danger mt-3';
+    }
+  }
+
+  document.querySelector('#refreshOrderOutbox').addEventListener('click', loadOrderOutbox);
+  outboxFilter.addEventListener('change', () => {
+    outboxPage = 1;
+    loadOrderOutbox();
+  });
+  document.querySelector('#orderOutboxPrevious').addEventListener('click', () => {
+    outboxPage = Math.max(1, outboxPage - 1);
+    loadOrderOutbox();
+  });
+  document.querySelector('#orderOutboxNext').addEventListener('click', () => {
+    outboxPage = Math.min(outboxPages, outboxPage + 1);
+    loadOrderOutbox();
+  });
+  await loadOrderOutbox();
 });
