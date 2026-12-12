@@ -16,6 +16,7 @@ from app.models.user import User
 from app.services.order_service import OrderService
 from app.services.production_service import ProductionService
 from app.services.sop_service import SOPService
+from app.api.orders import sales_ledger
 
 
 @pytest.fixture
@@ -119,6 +120,36 @@ def test_order_lock_and_bom_allocation_happy_path(db_session):
 
     movement_rows = db_session.query(InventoryMovement).filter(InventoryMovement.reference_type == "service_lock").all()
     assert any(m.movement_type == "ALLOCATION" for m in movement_rows)
+
+def test_sales_ledger_returns_order_totals_and_daily_summary(db_session):
+    user = create_user_with_role(db_session)
+    dish = Dish(code="SALES", name="Sales Dish", description="Sales test", is_combo=False, is_active=True)
+    db_session.add(dish)
+    db_session.flush()
+    menu = create_daily_menu_with_dish(db_session)
+    db_session.add(DailyMenuItem(daily_menu_id=menu.id, dish_id=dish.id, display_order=1, unit_price=100))
+    db_session.commit()
+
+    order = OrderService.create_order(
+        db_session,
+        daily_menu_id=menu.id,
+        user_id=user.id,
+        dish_id=dish.id,
+        quantity=2,
+        customer_name="Sales Customer",
+        notes="Sales ledger test",
+    )
+    result = sales_ledger(db=db_session)
+
+    assert result["summary"]["order_count"] == 1
+    assert result["summary"]["gross_sales"] == 236.0
+    assert result["summary"]["net_sales"] == 236.0
+    assert result["orders"][0]["id"] == order.id
+    assert result["orders"][0]["customer_name"] == "Sales Customer"
+    assert result["orders"][0]["subtotal"] == 200.0
+    assert result["orders"][0]["gst"] == 36.0
+    assert result["orders"][0]["gross_total"] == 236.0
+    assert len(result["daily_totals"]) == 1
 
 
 def test_duplicate_allocation_attempt_is_idempotent(db_session):

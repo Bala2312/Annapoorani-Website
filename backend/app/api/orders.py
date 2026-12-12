@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from typing import List, Optional
+from datetime import date, datetime, timezone
 
 from app.core.security import get_current_user, require_permission
 from app.db.session import get_db
@@ -11,7 +12,6 @@ from app.core.rate_limit import RateLimitBackendUnavailable, RateLimiter, create
 from app.services.order_service import OrderService
 from app.services.production_service import ProductionService
 from app.models.order import Order
-from datetime import datetime, timezone
 import json
 from app.models.business_config import BusinessSetting
 
@@ -241,6 +241,106 @@ def my_orders(
             }
             for order in orders
         ]
+    }
+
+
+@router.get("/sales/ledger")
+def sales_ledger(
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("orders")),
+):
+    orders = db.query(Order).order_by(Order.placed_at.desc()).all()
+    order_rows = []
+    daily_totals = {}
+
+    for order in orders:
+        item_rows = []
+        subtotal = 0.0
+        for item in order.items:
+            unit_price = float(item.unit_price or 0)
+            line_total = unit_price * int(item.quantity)
+            subtotal += line_total
+            item_rows.append({
+                "dish_id": item.dish_id,
+                "dish_name": item.dish.name,
+                "quantity": item.quantity,
+                "unit_price": unit_price,
+                "line_total": round(line_total, 2),
+                "notes": item.notes,
+            })
+
+        gst = round(subtotal * 0.18, 2)
+        delivery_fee = float(order.delivery_fee or 0)
+        gross_total = round(subtotal + gst + delivery_fee, 2)
+        refund_amount = float(order.refund_amount or 0)
+        is_cancelled = order.status == "cancelled"
+        is_refunded = order.payment_status == "refunded" or order.refund_status == "processed"
+        if is_cancelled:
+            recorded_sales = 0.0
+        else:
+            recorded_sales = gross_total
+        if is_refunded:
+            refund_amount = refund_amount if refund_amount > 0 else recorded_sales
+        net_total = 0.0 if is_cancelled else round(recorded_sales - refund_amount, 2)
+        placed_at = order.placed_at.isoformat() if order.placed_at else None
+        day = placed_at[:10] if placed_at else "Unknown"
+
+        daily = daily_totals.setdefault(day, {
+            "date": day,
+            "order_count": 0,
+            "gross_sales": 0.0,
+            "net_sales": 0.0,
+            "refunds": 0.0,
+        })
+        daily["order_count"] += 1
+        daily["gross_sales"] += recorded_sales
+        daily["net_sales"] += net_total
+        if is_refunded:
+            daily["refunds"] += refund_amount
+
+        order_rows.append({
+            "id": order.id,
+            "placed_at": placed_at,
+            "date": day,
+            "customer_name": order.customer_name or "Guest",
+            "customer_phone": order.customer_phone,
+            "delivery_address": order.delivery_address,
+            "status": order.status,
+            "confirmation_status": order.confirmation_status,
+            "payment_status": order.payment_status,
+            "payment_provider": order.payment_provider,
+            "payment_reference": order.payment_reference,
+            "refund_status": order.refund_status,
+            "refund_amount": round(refund_amount, 2),
+            "cancellation_reason": order.cancellation_reason,
+            "notes": order.notes,
+            "items": item_rows,
+            "subtotal": round(subtotal, 2),
+            "gst": gst,
+            "gst_rate_percent": 18,
+            "delivery_fee": delivery_fee,
+            "gross_total": gross_total,
+            "net_total": round(net_total, 2),
+        })
+
+    daily_rows = sorted(daily_totals.values(), key=lambda row: row["date"], reverse=True)
+    for row in daily_rows:
+        row["gross_sales"] = round(row["gross_sales"], 2)
+        row["net_sales"] = round(row["net_sales"], 2)
+        row["refunds"] = round(row["refunds"], 2)
+
+    gross_sales = sum(row["gross_sales"] for row in daily_rows)
+    net_sales = sum(row["net_sales"] for row in daily_rows)
+    refunds = sum(row["refunds"] for row in daily_rows)
+    return {
+        "orders": order_rows,
+        "daily_totals": daily_rows,
+        "summary": {
+            "order_count": len(order_rows),
+            "gross_sales": round(gross_sales, 2),
+            "net_sales": round(net_sales, 2),
+            "refunds": round(refunds, 2),
+        },
     }
 
 

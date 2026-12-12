@@ -117,6 +117,7 @@ document.addEventListener('DOMContentLoaded', () => {
       : href.includes('settings') ? 'settings'
       : href.includes('policies') ? 'settings'
       : href.includes('prices') ? 'settings'
+      : href.includes('sales') ? 'orders'
       : href.includes('inventory') ? 'inventory'
       : href.includes('sop') ? 'sop'
       : href.includes('orders') ? 'orders'
