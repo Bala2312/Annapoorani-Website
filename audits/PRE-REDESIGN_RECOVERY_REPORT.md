@@ -1,5 +1,7 @@
 # Annapoorani Website - Pre-Redesign Recovery Report
 
+> **Historical recovery report:** This document records a prior recovery investigation and is not a current implementation or restore plan. See [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ## A. Exact Redesign Prompt Location in this Chat
 Based on the conversation history and user instructions, the frontend redesign prompt was the first major communication in the previous conversation: a massive pasted_content block (id="1581") titled "ANNAPOORANI — COMPLETE CODEBASE AUDIT FIRST, THEN FULL FRONTEND VISUAL REDESIGN". This prompt requested: "Complete codebase audit (NO CHANGES) followed by frontend visual redesign to make application feel luxurious, premium, professional, elegant, culinary, modern, clean, and consistent while preserving all existing functionality and architecture."
 

@@ -1,5 +1,7 @@
 # Annapoorani Website Redesign - Final Report
 
+> **Historical redesign report:** This describes an earlier visual redesign and is not the current production-readiness assessment. See [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ## Overview
 Completed the frontend visual redesign of the Annapoorani application to achieve a premium, luxurious, and professional culinary brand experience while preserving all existing functionality and architecture.
 

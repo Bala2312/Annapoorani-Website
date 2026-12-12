@@ -3,6 +3,8 @@
 **Repository:** C:\Users\11c16\OneDrive\Desktop\Annapoorani-Website  
 **Auditor:** Claude Code (Kiro)
 
+> **Historical audit:** Findings, completion estimates, and pending items below describe the repository on 2026-09-22 and are superseded by [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ---
 
 ## EXECUTIVE SUMMARY

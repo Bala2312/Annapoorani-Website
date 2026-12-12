@@ -1,5 +1,7 @@
 # Annapoorani Website - Implementation Checklist
 
+> **Historical redesign checklist:** This tracks an earlier UI redesign pass; it is not a complete or current production checklist. See [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ## Phase 1: Audit Complete
 ✅ Read CLAUDE_ARTIFACT.md completely
 ✅ Audited current frontend structure (HTML, CSS, JS)

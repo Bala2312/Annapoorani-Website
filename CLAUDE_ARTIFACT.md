@@ -1,5 +1,7 @@
 # Cloud Kitchen Inventory & AI Management System
 
+> **Reference artifact:** This is an earlier architecture/design proposal, not the current implementation record. For implemented behavior and production gates, use [IMPLEMENTATION.md](./IMPLEMENTATION.md), [LAUNCH_READINESS.md](./LAUNCH_READINESS.md), and [DEPLOYMENT.md](./DEPLOYMENT.md).
+
 ### Architecture & Design Diagrams — v2, single outlet
 
 Field names and types are indicative — adjust to whatever stack you build in.

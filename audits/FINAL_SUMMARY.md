@@ -1,5 +1,7 @@
 # Annapoorani Website - Final Summary
 
+> **Historical verification snapshot:** Its completion and test claims refer to the earlier redesign pass, not the current release state. See [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ## Verification Completed: 2026-10-05
 
 ### Backend Health

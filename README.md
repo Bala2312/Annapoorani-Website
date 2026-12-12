@@ -4,7 +4,7 @@
 
 Implemented:
 - Menu, SOP, guest orders, production batches, stock allocation, measured usage/returns/waste/shortage, reconciliation, reports, audit logging, and AI observations
-- Customer-facing SOP dish descriptions/labels, per-dish menu prices, checkout subtotal and fixed 18% GST
+- Customer-facing SOP dish descriptions/labels, per-dish menu prices, checkout subtotal and configurable GST (18% default)
 - Dated Tamil Nadu mandi prices from Dharun/AGMARKNET, persisted snapshots, explicit ₹/quintal-to-₹/kg conversion, cached fallback, and source/reporting-date display
 - EOD ingredient costing from measured Chef Log quantities where available and SOP/order estimates otherwise, with unavailable prices left unpriced and a rough GST-exclusive profit/loss estimate
 - Persisted service-lock forecast recommendations and daily comparison against measured Chef Log results
@@ -19,6 +19,8 @@ Implemented:
 
 Not production-ready:
 - Public ordering stays disabled by default in staging/production. It can be enabled only with the deployment opt-in, an enabled admin setting, and manual payment/order confirmation; fees and owner-approved checkout/refund policies still require configuration. No payment gateway is included.
+- A GST rate of `0` is currently accepted but truthy fallbacks in checkout and order/invoice calculations replace it with `18`; fix or disallow zero before supporting zero-rated orders.
+- Customer communication preferences are stored but are not yet applied to order email/SMS delivery; forgotten-password recovery and administrator MFA are also not implemented.
 - Deployable environments require an owner-provisioned TLS Redis URL (`rediss://`); Redis outages fail rate-limited requests closed and cause readiness to fail.
 - Windows backup and mandi refresh tasks are installed locally; the backup uses `%LOCALAPPDATA%\AnnapooraniBackups` with 24-hour retention. PostgreSQL restore rehearsal still requires an accessible disposable database.
 - External webhook delivery requires an owner-provisioned HTTPS endpoint/token. SMS, payment, and customer-contact integrations remain unconfigured.
@@ -163,6 +165,7 @@ The project uses a deterministic SOP/BOM baseline and a simple learning layer on
 - Contact email delivery uses Gmail SMTP when configured. Official verification codes are sent to `sriannapoorani.vegdelight@gmail.com`; the official phone is `+91 63698 99411`.
 - Order status email and SMS use the configured Gmail SMTP/Twilio adapters. Set `BUSINESS_ADDRESS` and, where applicable, `BUSINESS_GSTIN` to complete receipt business details. Receipts are printable HTML that customers can save as PDF; the system does not claim a GST tax invoice unless the business supplies its applicable registration details.
 - Customer support is available to registered customers at `/pages/support.html`; new tickets alert staff in-app, and admins manage a paginated queue at `/pages/tickets.html`. A ticket enters `awaiting_feedback` when resolved and becomes `closed` only after customer feedback is submitted.
+- Order screens refresh by polling; this is near-real-time, not WebSocket/push delivery. Order notifications are outbox-backed, but retries require a scheduled worker and may be delivered more than once after a process crash.
 - See [DEPLOYMENT.md](./DEPLOYMENT.md) for migration, rollback, backup/restore, and Redis guidance.
 
 ## Validation

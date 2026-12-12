@@ -1,3 +1,5 @@
+> **Historical record:** This note describes an earlier verification pass and may not reflect current implementation or test results. See [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 All requested fixes have been implemented and verified:
 
 1. SOP Checkbox UI Enhancement:

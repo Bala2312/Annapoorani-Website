@@ -1,5 +1,7 @@
 # Annapoorani Website - Final Recovery Approval Request
 
+> **Historical recovery artifact:** This approval request records an earlier recovery plan; it is not a current pending action. See [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ## Summary of Work Completed
 I have completed the mandatory audit and reconstruction of the pre-redesign working state using the conversation history as the primary source of truth, following all your specific instructions:
 

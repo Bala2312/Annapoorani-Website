@@ -1199,6 +1199,10 @@ The QA data used for live synchronization verification was removed.
 - Paid cancellation refund request.
 - Customer refund application.
 - Admin refund rejection/processing.
+- Professional printable order receipts/invoices using captured order pricing, tax, and fee values.
+- Transactional order email/SMS outbox with exponential-backoff retries and in-app order notifications.
+- Customer password change, email/phone re-verification, account data export, and permanent account deletion with historical order anonymization.
+- Customer support tickets with private image attachments, customer/admin replies, staff in-app alerts, paginated admin queue, resolution, and feedback-gated closure.
 - Sales ledger.
 - Day-wise sales totals.
 - Sales status labels.
@@ -1289,39 +1293,18 @@ Saved at service lock and compared with measured Chef Log actuals.
 
 ## 28. Pending production items
 
-The following items remain before a complete public production customer service:
+The following are outstanding or require owner configuration/production verification:
 
-1. Real payment gateway and checkout.
-2. Delivery zone and distance calculation.
-3. Real delivery-provider integration.
-4. Production order confirmation notifications.
-5. Email/SMS order-status notifications.
-6. Customer communication preference enforcement.
-7. Production domain/DNS/TLS.
-8. Production PostgreSQL provisioning and migration rehearsal.
-9. Production Redis provisioning with `rediss://`.
-10. Production secret management.
-11. Automated cloud backup.
-12. Automated cloud mandi refresh.
-13. Monitoring webhook and incident alert routing.
-14. Live Twilio/SMS verification if SMS is required for each region.
-15. Real refund provider integration.
-16. Invoice/receipt generation.
-17. End-to-end refund and cancellation notification testing.
-18. Customer purchase-history recommendation engine.
-19. Cross-browser and mobile QA.
-20. Accessibility QA.
-21. Load testing.
-22. Security penetration testing.
-23. Data retention policy implementation.
-24. Account deletion/export workflow.
-25. Profile password change workflow.
-26. Profile email/phone change with re-verification.
-27. Order editing after placement.
-28. Delivery tracking.
-29. Customer support ticketing.
-30. Production menu capacity/overselling controls.
+1. Fix the accepted `0%` GST value being replaced with `18%` by truthy fallbacks in checkout, order totals, and invoice calculations.
+2. Provision production hosting, DNS/TLS, PostgreSQL, Redis over TLS, deployment secrets, and a staging environment.
+3. Apply and rehearse migrations, deployment rollback, backup restore, and readiness checks on staging.
+4. Configure and verify SMTP/Twilio, monitoring delivery, cloud mandi refresh, notification retry, and cloud backup schedules.
+5. Add an operator workflow to inspect/requeue notifications after retry exhaustion; order delivery is at-least-once and can duplicate after a crash.
+6. Add external admin alerts for new support tickets; the current new-ticket alert is in-app. Support email updates are synchronous and do not use the order outbox.
+7. Enforce saved customer communication preferences when selecting email/SMS channels; preferences are stored but currently do not suppress a channel.
+8. Add forgotten-password recovery and administrator multi-factor authentication.
+9. Complete live provider, order/refund, attachment, account export/deletion, browser/mobile, accessibility, load, and security testing.
+10. Decide whether delivery-zone/provider integration, delivery tracking, customer purchase-history recommendations, order editing, automatic model retraining, and data-retention automation are required for launch.
+11. Supply business-approved prices, fees, manual payment/confirmation procedures, invoice address/tax details, and customer policies.
 
-Some of these require owner decisions and external providers.
-
-No payment gateway or real refund transfer is implemented as of this record.
+The payment gateway and real refund transfer remain out of scope. See [LAUNCH_READINESS.md](./LAUNCH_READINESS.md) for the current release checklist and [DEPLOYMENT.md](./DEPLOYMENT.md) for setup steps.

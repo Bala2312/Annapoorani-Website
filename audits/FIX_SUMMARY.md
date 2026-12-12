@@ -1,5 +1,7 @@
 # Annapoorani Website Fix Summary
 
+> **Historical fix record:** This records an earlier UI/notification fix pass and is not the current release checklist. See [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ## Issues Fixed
 
 ### 1. SOP - "This is a combo dish" CHECKBOX UI Enhancement

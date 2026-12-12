@@ -2,6 +2,8 @@
 **Started:** 2026-09-22  
 **Last Updated:** 2026-09-22 19:15 UTC
 
+> **Historical progress log:** All status and test details below describe the 2026-09-22 implementation phase and are superseded by [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ## COMPLETED PHASES
 
 ### Phase 0: Audit ✅

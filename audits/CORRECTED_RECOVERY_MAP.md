@@ -1,5 +1,7 @@
 # Annapoorani Website - Corrected Recovery Map (Historical File-Based)
 
+> **Historical recovery artifact:** The recovery plan below is retained for audit history and is not a current instruction to restore files. See [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ## Redesign Prompt Boundary
 Based on conversation history and user instructions, the frontend redesign prompt was the first major communication in the previous conversation: a massive pasted_content block (id="1581") titled "ANNAPOORANI — COMPLETE CODEBASE AUDIT FIRST, THEN FULL FRONTEND VISUAL REDESIGN".
 

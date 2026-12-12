@@ -2,6 +2,8 @@
 
 ## Session Date: 2026-09-22
 
+> **Historical status snapshot:** Progress and test claims below are from 2026-09-22 and are superseded by [current implementation](../IMPLEMENTATION.md) and [launch readiness](../LAUNCH_READINESS.md).
+
 ### Completed Features
 
 #### 1. Production Workflow System ✅
