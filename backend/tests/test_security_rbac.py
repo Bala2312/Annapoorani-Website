@@ -107,6 +107,18 @@ def test_login_rate_limit_blocks_repeated_bad_passwords(client):
     assert int(limited.headers["Retry-After"]) > 0
 
 
+def test_login_succeeds_when_a_stale_session_cookie_exists(client):
+    client.cookies.set("annapoorani_session", "stale-invalid-session")
+
+    response = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": "admin123"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["user"]["username"] == "admin"
+
+
 def test_logout_revokes_existing_access_token(client):
     login = _login(client, "admin", "admin123")
     assert login.status_code == 200
@@ -117,6 +129,43 @@ def test_logout_revokes_existing_access_token(client):
 
     assert logout.status_code == 200
     assert protected.status_code == 401
+
+
+def test_cookie_session_requires_csrf_for_writes_and_preserves_bearer_login(client):
+    login = _login(client, "admin", "admin123")
+
+    assert login.status_code == 200
+    assert login.json()["access_token"]
+    session_cookie = login.cookies.get("annapoorani_session")
+    csrf_cookie = login.cookies.get("annapoorani_csrf")
+    assert session_cookie
+    assert csrf_cookie
+    assert login.headers["set-cookie"].lower().find("annapoorani_session=") >= 0
+    assert "httponly" in login.headers["set-cookie"].lower()
+    assert login.headers["cache-control"] == "no-store"
+
+    cookie_session = client.get("/api/auth/session")
+    assert cookie_session.status_code == 200
+    assert cookie_session.json()["user"]["username"] == "admin"
+    assert cookie_session.headers["cache-control"] == "no-store"
+
+    missing_csrf = client.post("/api/auth/logout")
+    assert missing_csrf.status_code == 403
+    invalid_csrf = client.post("/api/auth/logout", headers={"X-CSRF-Token": "invalid"})
+    assert invalid_csrf.status_code == 403
+
+    logout = client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf_cookie})
+    assert logout.status_code == 200
+    assert client.get("/api/auth/session").status_code == 401
+
+
+def test_csrf_signature_rejects_tampered_tokens():
+    from app.core.security import create_csrf_token, verify_csrf_token
+
+    token = create_csrf_token()
+    assert verify_csrf_token(token)
+    assert not verify_csrf_token(token + "tampered")
+    assert not verify_csrf_token("malformed")
 
 
 def test_public_order_honeypot_is_rejected(client):

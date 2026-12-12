@@ -24,15 +24,11 @@ function normalizeApiPath(path) {
 }
 
 function getAuthToken() {
-  return localStorage.getItem('ck_token');
+  return null;
 }
 
-function setAuthToken(token) {
-  if (token) {
-    localStorage.setItem('ck_token', token);
-  } else {
-    localStorage.removeItem('ck_token');
-  }
+function setAuthToken() {
+  localStorage.removeItem('ck_token');
 }
 
 function clearAuthToken() {
@@ -40,20 +36,21 @@ function clearAuthToken() {
   localStorage.removeItem('ck_user');
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+}
+
 async function logoutCurrentUser() {
-  const token = getAuthToken();
-  if (token) {
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth/logout`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-      });
-      if (!response.ok && response.status !== 401) {
-        console.error('[API] Server logout failed with status', response.status);
-      }
-    } catch (error) {
-      console.error('[API] Server logout request failed', error);
-    }
+  try {
+    await apiRequest('/auth/logout', { method: 'POST' });
+  } catch (error) {
+    console.error('[API] Server logout failed', error);
   }
   clearAuthToken();
   localStorage.removeItem('redirect_after_login');
@@ -68,7 +65,15 @@ function setRedirectAfterLogin(path) {
 function getRedirectAfterLogin(defaultPath = '/pages/dashboard.html') {
   const redirect = localStorage.getItem('redirect_after_login') || new URLSearchParams(window.location.search).get('redirect');
   if (!redirect) return defaultPath;
-  return redirect.startsWith('/') ? redirect : defaultPath;
+  if (!redirect.startsWith('/')) return defaultPath;
+  try {
+    const target = new URL(redirect, window.location.origin);
+    return target.origin === window.location.origin
+      ? `${target.pathname}${target.search}${target.hash}`
+      : defaultPath;
+  } catch {
+    return defaultPath;
+  }
 }
 
 function createToastStack() {
@@ -127,7 +132,8 @@ function sanitizeUserError(error, fallback = 'Unable to complete this request. P
 }
 
 async function apiRequest(path, options = {}) {
-  const token = getAuthToken();
+  localStorage.removeItem('ck_token');
+  const method = String(options.method || 'GET').toUpperCase();
   const headers = {
     Accept: 'application/json',
     ...(options.headers || {}),
@@ -137,8 +143,13 @@ async function apiRequest(path, options = {}) {
     headers['Content-Type'] = 'application/json';
   }
 
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+    const csrfCookie = document.cookie
+      .split('; ')
+      .find((entry) => entry.startsWith('annapoorani_csrf='));
+    if (csrfCookie) {
+      headers['X-CSRF-Token'] = csrfCookie.slice('annapoorani_csrf='.length);
+    }
   }
 
   const normalizedPath = normalizeApiPath(path);
@@ -146,6 +157,7 @@ async function apiRequest(path, options = {}) {
 
   const response = await fetch(requestUrl, {
     ...options,
+    credentials: 'same-origin',
     headers,
   });
 
@@ -201,9 +213,9 @@ function wireNotificationBell() {
       list.innerHTML = items.length
         ? items.map((item) => `
             <div class="notification-item ${item.is_read ? 'read' : 'unread'}">
-              <div class="notification-category">${(item.category || 'info').toUpperCase()}</div>
-              <div class="notification-title">${(item.title || 'Kitchen update').replace(/[<>]/g, '')}</div>
-              <div class="notification-message">${(item.message || '').replace(/[<>]/g, '')}</div>
+              <div class="notification-category">${escapeHtml((item.category || 'info').toUpperCase())}</div>
+                <div class="notification-title">${escapeHtml(item.title || 'Kitchen update')}</div>
+                <div class="notification-message">${escapeHtml(item.message || '')}</div>
             </div>
           `).join('')
         : '<div class="notification-empty">No notifications yet.</div>';
@@ -228,18 +240,23 @@ function wireNotificationBell() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  localStorage.removeItem('ck_token');
   const path = window.location.pathname;
   const isLoginPage = path.endsWith('/pages/login.html');
   const isProtectedPage = path.startsWith('/pages/') && !isLoginPage;
 
-  if (isProtectedPage && !getAuthToken()) {
-    setRedirectAfterLogin(path + window.location.search);
-    window.location.href = '/pages/login.html';
-    return;
+  if (isProtectedPage) {
+    apiRequest('/auth/session')
+      .then((result) => {
+        if (result && result.user) {
+          localStorage.setItem('ck_user', JSON.stringify(result.user));
+        }
+      })
+      .catch(() => {});
   }
 
   wireNotificationBell();
 });
 
 window.api = { apiRequest, getAuthToken, setAuthToken, clearAuthToken, logoutCurrentUser, setRedirectAfterLogin, getRedirectAfterLogin };
-window.ui = { showToast, sanitizeUserError };
+window.ui = { showToast, sanitizeUserError, escapeHtml };

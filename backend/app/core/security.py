@@ -1,17 +1,25 @@
+import base64
+import hashlib
+import hmac
+import secrets
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, SECRET_KEY
+from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, APP_ENV, SECRET_KEY
 from app.core.permissions import require_permission as has_permission
 from app.db.session import get_db
 from app.models.user import User
 
 security = HTTPBearer(auto_error=False)
+SESSION_COOKIE_NAME = "annapoorani_session"
+CSRF_COOKIE_NAME = "annapoorani_csrf"
+CSRF_HEADER_NAME = "X-CSRF-Token"
+SESSION_COOKIE_SECURE = APP_ENV in {"staging", "production"}
 
 
 def hash_password(password: str) -> str:
@@ -29,18 +37,37 @@ def create_access_token(subject: str, expires_delta: int | None = None, token_ve
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
+def create_csrf_token() -> str:
+    nonce = secrets.token_urlsafe(32)
+    signature = hmac.new(SECRET_KEY.encode("utf-8"), nonce.encode("utf-8"), hashlib.sha256).digest()
+    encoded_signature = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return f"{nonce}.{encoded_signature}"
+
+
+def verify_csrf_token(token: str) -> bool:
+    try:
+        nonce, encoded_signature = token.rsplit(".", 1)
+        signature = base64.urlsafe_b64decode(encoded_signature + "=" * (-len(encoded_signature) % 4))
+    except (ValueError, TypeError):
+        return False
+    expected = hmac.new(SECRET_KEY.encode("utf-8"), nonce.encode("utf-8"), hashlib.sha256).digest()
+    return hmac.compare_digest(signature, expected)
+
+
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
-    if not credentials or not credentials.credentials:
+    token = credentials.credentials if credentials and credentials.credentials else request.cookies.get(SESSION_COOKIE_NAME)
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing credentials",
         )
 
     try:
-        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

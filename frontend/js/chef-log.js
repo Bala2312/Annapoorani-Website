@@ -27,15 +27,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      pendingList.innerHTML = logs.map(log => `
+      pendingList.innerHTML = logs.map(log => {
+        const batchId = Number(log.batch_id);
+        const plannedQuantity = Number(log.planned_quantity);
+        return `
         <div class="card mb-3">
           <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Batch ${Number(log.batch_id)}</h5>
+            <h5 class="mb-0">Batch ${batchId}</h5>
             <span class="badge bg-secondary">${escapeHtml(log.status || 'Pending')}</span>
           </div>
           <div class="card-body">
-            <p class="mb-3"><strong>Planned Quantity:</strong> ${Number(log.planned_quantity).toFixed(1)} units</p>
-            <form class="yield-form" data-batch-id="${log.batch_id}" data-planned="${log.planned_quantity}">
+            <p class="mb-3"><strong>Planned Quantity:</strong> ${plannedQuantity.toFixed(1)} units</p>
+            <form class="yield-form" data-batch-id="${batchId}" data-planned="${plannedQuantity}">
               <div class="row mb-3">
                 <div class="col-md-6">
                   <label class="form-label fw-bold">Actual Yield *</label>
@@ -75,7 +78,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             </form>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       document.querySelectorAll('.yield-form').forEach(form => {
         form.addEventListener('submit', async (e) => {

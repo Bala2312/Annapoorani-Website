@@ -23,8 +23,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       tableBody.innerHTML = rows.map(recon => `
         <tr>
-          <td>${recon.service_date}</td>
-          <td>${recon.meal_service}</td>
+          <td>${window.ui.escapeHtml(recon.service_date)}</td>
+          <td>${window.ui.escapeHtml(recon.meal_service)}</td>
           <td>${Number(recon.total_raw_material_used || 0).toFixed(2)} kg</td>
           <td>₹${Number(recon.total_cost || 0).toFixed(2)}</td>
           <td>₹${Number(recon.market_cost || 0).toFixed(2)}</td>
@@ -32,8 +32,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             ${recon.variance > 0 ? '+' : ''}₹${recon.variance.toFixed(2)}
             <small>(${recon.variancePercent > 0 ? '+' : ''}${recon.variancePercent}%)</small>
           </td>
-          <td><span class="status-badge status-success">${recon.status}</span></td>
-          <td><button class="btn btn-sm btn-outline-primary view-detail" data-menu-id="${recon.daily_menu_id}">View</button></td>
+          <td><span class="status-badge status-success">${window.ui.escapeHtml(recon.status)}</span></td>
+          <td><button class="btn btn-sm btn-outline-primary view-detail" data-menu-id="${Number(recon.daily_menu_id)}">View</button></td>
         </tr>
       `).join('');
 
@@ -41,13 +41,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         btn.addEventListener('click', () => showDetail(btn.dataset.menuId));
       });
     } catch (error) {
-      tableBody.innerHTML = `<tr><td colspan="8" class="text-center text-danger">${window.ui.sanitizeUserError(error)}</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="8" class="text-center text-danger">${window.ui.escapeHtml(window.ui.sanitizeUserError(error))}</td></tr>`;
     }
   }
 
   async function showDetail(menuId) {
+    const numericMenuId = Number(menuId);
+    if (!Number.isSafeInteger(numericMenuId) || numericMenuId < 1) return;
     try {
-      const recon = await window.api.apiRequest(`/reconciliation/service/${menuId}`);
+      const recon = await window.api.apiRequest(`/reconciliation/service/${numericMenuId}`);
 
       detailContent.innerHTML = `
         <div class="row">
@@ -79,7 +81,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             <table class="table table-sm">
               <tr>
                 <td>Status:</td>
-                <td class="text-end"><span class="status-badge status-success">${recon.status}</span></td>
+                <td class="text-end"><span class="status-badge status-success">${window.ui.escapeHtml(recon.status)}</span></td>
               </tr>
               <tr>
                 <td>Reconciled At:</td>

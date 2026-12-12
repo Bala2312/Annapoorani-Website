@@ -65,6 +65,31 @@ CORS_ALLOW_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
+CSP_CONNECT_SRC = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CSP_CONNECT_SRC", ",".join(CORS_ALLOW_ORIGINS)).split(",")
+    if origin.strip()
+]
+if "*" in CSP_CONNECT_SRC:
+    raise RuntimeError("CSP_CONNECT_SRC must use explicit origins; wildcards are not permitted.")
+for origin in CSP_CONNECT_SRC:
+    parsed_origin = urlsplit(origin)
+    if (
+        parsed_origin.scheme not in {"http", "https"}
+        or not parsed_origin.netloc
+        or not parsed_origin.hostname
+        or parsed_origin.path
+        or parsed_origin.query
+        or parsed_origin.fragment
+        or parsed_origin.username
+        or parsed_origin.password
+        or any(character in origin for character in " ;'\"\r\n\t")
+    ):
+        raise RuntimeError("CSP_CONNECT_SRC entries must be explicit HTTP(S) origins without paths or credentials.")
+    try:
+        parsed_origin.port
+    except ValueError as exc:
+        raise RuntimeError("CSP_CONNECT_SRC contains an invalid port.") from exc
 
 SMS_PROVIDER = os.getenv("SMS_PROVIDER", "mock" if APP_ENV == "test" else "").strip().lower()
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
@@ -116,14 +141,6 @@ EXPENSE_CATEGORIES = [
     for category in os.getenv("EXPENSE_CATEGORIES", "").split(",")
     if category.strip()
 ]
-DATABASE_BACKUP_DIR = os.getenv("DATABASE_BACKUP_DIR", "").strip()
-_backup_retention = os.getenv("DATABASE_BACKUP_RETENTION_DAYS", "").strip()
-try:
-    DATABASE_BACKUP_RETENTION_DAYS = int(_backup_retention) if _backup_retention else None
-except ValueError as exc:
-    raise RuntimeError("DATABASE_BACKUP_RETENTION_DAYS must be a positive integer.") from exc
-if DATABASE_BACKUP_RETENTION_DAYS is not None and DATABASE_BACKUP_RETENTION_DAYS < 1:
-    raise RuntimeError("DATABASE_BACKUP_RETENTION_DAYS must be a positive integer.")
 
 try:
     ZoneInfo(BUSINESS_TIMEZONE)
@@ -154,6 +171,23 @@ OTP_RATE_LIMIT = int(os.getenv("OTP_RATE_LIMIT", "3"))
 AUTH_RATE_WINDOW_SECONDS = int(os.getenv("AUTH_RATE_WINDOW_SECONDS", "300"))
 if min(AUTH_RATE_LIMIT, OTP_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS) < 1:
     raise RuntimeError("Authentication rate-limit values must be positive integers.")
+RATE_LIMIT_BACKEND = os.getenv(
+    "RATE_LIMIT_BACKEND",
+    "memory" if APP_ENV in {"development", "test"} else "redis",
+).strip().lower()
+REDIS_URL = os.getenv("REDIS_URL", "").strip()
+if RATE_LIMIT_BACKEND not in {"memory", "redis"}:
+    raise RuntimeError("RATE_LIMIT_BACKEND must be memory or redis.")
+if RATE_LIMIT_BACKEND == "redis" and urlsplit(REDIS_URL).scheme not in {"redis", "rediss"}:
+    raise RuntimeError("REDIS_URL must use the redis:// or rediss:// scheme when Redis rate limiting is enabled.")
+DATABASE_BACKUP_DIR = os.getenv("DATABASE_BACKUP_DIR", "").strip()
+_backup_retention = os.getenv("DATABASE_BACKUP_RETENTION_DAYS", "").strip()
+try:
+    DATABASE_BACKUP_RETENTION_DAYS = int(_backup_retention) if _backup_retention else None
+except ValueError as exc:
+    raise RuntimeError("DATABASE_BACKUP_RETENTION_DAYS must be a positive integer.") from exc
+if DATABASE_BACKUP_RETENTION_DAYS is not None and DATABASE_BACKUP_RETENTION_DAYS < 1:
+    raise RuntimeError("DATABASE_BACKUP_RETENTION_DAYS must be a positive integer.")
 PUBLIC_ORDERING_ENABLED = os.getenv(
     "PUBLIC_ORDERING_ENABLED",
     "true" if APP_ENV in {"development", "test"} else "false",
@@ -192,6 +226,10 @@ def validate_runtime_configuration() -> None:
                 "Public ordering cannot be enabled in production until real dish prices, taxes, delivery fees, "
                 "and payment/confirmation policies are implemented and configured."
             )
+        if RATE_LIMIT_BACKEND != "redis":
+            raise RuntimeError("Deployable environments require Redis-backed distributed rate limiting.")
+        if urlsplit(REDIS_URL).scheme != "rediss":
+            raise RuntimeError("Deployable environments require a TLS-protected rediss:// URL for Redis.")
 
 
 if APP_ENV in {"production", "staging"}:

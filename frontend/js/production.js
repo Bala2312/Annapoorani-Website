@@ -71,17 +71,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       }[batch.status] || 'status-secondary';
 
       const statusLabel = batch.status.replace(/_/g, ' ').toUpperCase();
+      const batchId = Number(batch.batch_id);
+      const actionButton = Number.isSafeInteger(batchId)
+        ? batch.status === 'allocated'
+          ? `<button class="btn btn-sm btn-success" data-action="start" data-batch-id="${batchId}">Start</button>`
+          : batch.status === 'cooking'
+            ? `<button class="btn btn-sm btn-primary" data-action="complete" data-batch-id="${batchId}">Complete</button>`
+            : ''
+        : '';
 
       return `
-        <tr data-batch-id="${batch.batch_id}">
-          <td>${dish.name}</td>
+        <tr data-batch-id="${Number.isSafeInteger(batchId) ? batchId : ''}">
+          <td>${window.ui.escapeHtml(dish.name)}</td>
           <td>${Number(batch.planned_quantity).toFixed(1)}</td>
           <td>${batch.actual_quantity ? Number(batch.actual_quantity).toFixed(1) : '—'}</td>
-          <td><span class="status-badge ${statusClass}">${statusLabel}</span></td>
-          <td>
-            ${batch.status === 'allocated' ? `<button class="btn btn-sm btn-success" onclick="startCookingSingle(${batch.batch_id})">Start</button>` : ''}
-            ${batch.status === 'cooking' ? `<button class="btn btn-sm btn-primary" onclick="completeCookingSingle(${batch.batch_id})">Complete</button>` : ''}
-          </td>
+          <td><span class="status-badge ${statusClass}">${window.ui.escapeHtml(statusLabel)}</span></td>
+          <td>${actionButton}</td>
         </tr>
       `;
     }).join('');
@@ -123,8 +128,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  window.startCookingSingle = (batchId) => updateBatchStatus(batchId, 'cooking');
-  window.completeCookingSingle = (batchId) => updateBatchStatus(batchId, 'yield_recorded');
+  batchTableBody.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest('button[data-action][data-batch-id]');
+    if (!button) return;
+    const batchId = Number(button.dataset.batchId);
+    if (!Number.isSafeInteger(batchId)) return;
+    if (button.dataset.action === 'start') {
+      updateBatchStatus(batchId, 'cooking');
+    } else if (button.dataset.action === 'complete') {
+      updateBatchStatus(batchId, 'yield_recorded');
+    }
+  });
 
   if (startCookingBtn) {
     startCookingBtn.addEventListener('click', async () => {

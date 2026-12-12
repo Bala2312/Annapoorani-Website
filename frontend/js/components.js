@@ -1,4 +1,14 @@
 window.ui = {
+  escapeHtml(value = '') {
+    return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[character]);
+  },
+
   showToast(message, variant = 'info') {
     const toast = document.createElement('div');
     toast.className = `toast-notification toast-${variant}`;
@@ -39,7 +49,10 @@ window.ui = {
 
   showEmpty(element, message) {
     if (!element) return;
-    element.innerHTML = `<div class="empty-state">${message}</div>`;
+    const emptyState = document.createElement('div');
+    emptyState.className = 'empty-state';
+    emptyState.textContent = message;
+    element.replaceChildren(emptyState);
   }
 };
 

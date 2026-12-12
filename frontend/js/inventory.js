@@ -46,9 +46,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     suggestionBox.innerHTML = matches.map((item) => `
-      <button type="button" class="autocomplete-option" data-name="${item.name}" data-id="${item.sku}" data-unit="${item.unit || 'kg'}">
-        <strong>${item.name}</strong>
-        <small>${item.sku} • ${item.unit || 'kg'}</small>
+      <button type="button" class="autocomplete-option" data-name="${window.ui.escapeHtml(item.name)}" data-id="${window.ui.escapeHtml(item.sku)}" data-unit="${window.ui.escapeHtml(item.unit || 'kg')}">
+        <strong>${window.ui.escapeHtml(item.name)}</strong>
+        <small>${window.ui.escapeHtml(item.sku)} • ${window.ui.escapeHtml(item.unit || 'kg')}</small>
       </button>
     `).join('');
     suggestionBox.classList.remove('d-none');
@@ -103,10 +103,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       tableBody.innerHTML = items.map((item) => `
         <tr>
-          <td>${item.name}</td>
-          <td>${item.sku || 'N/A'}</td>
-          <td>${Number(item.on_hand).toFixed(2)} ${item.unit || ''}</td>
-          <td>${Number(item.reorder_level).toFixed(2)} ${item.unit || ''}</td>
+          <td>${window.ui.escapeHtml(item.name)}</td>
+          <td>${window.ui.escapeHtml(item.sku || 'N/A')}</td>
+          <td>${Number(item.on_hand).toFixed(2)} ${window.ui.escapeHtml(item.unit || '')}</td>
+          <td>${Number(item.reorder_level).toFixed(2)} ${window.ui.escapeHtml(item.unit || '')}</td>
           <td><span class="status-badge ${item.status === 'low' ? 'status-warning' : 'status-success'}">${item.status === 'low' ? 'Low' : 'Healthy'}</span></td>
         </tr>
       `).join('');
@@ -119,7 +119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           stockAlertsContainer.innerHTML = `
             <strong>Stock Alerts:</strong>
             <ul class="mb-0 list-inline">
-              ${lowStockItems.map(item => `<li class="list-inline-item me-2">${item.name} (${Number(item.on_hand).toFixed(2)} ${item.unit || ''})</li>`).join('')}
+              ${lowStockItems.map(item => `<li class="list-inline-item me-2">${window.ui.escapeHtml(item.name)} (${Number(item.on_hand).toFixed(2)} ${window.ui.escapeHtml(item.unit || '')})</li>`).join('')}
             </ul>
           `;
         } else {
@@ -129,7 +129,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     } catch (error) {
       const message = window.ui.sanitizeUserError(error, 'Unable to load inventory. Please try again.');
-      tableBody.innerHTML = `<tr><td colspan="5"><div class="empty-state small text-warning">${message}</div></td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="5"><div class="empty-state small text-warning">${window.ui.escapeHtml(message)}</div></td></tr>`;
       if (stockAlertsContainer) {
         stockAlertsContainer.classList.add('d-none');
         stockAlertsContainer.innerHTML = 'Unable to load stock alerts.';

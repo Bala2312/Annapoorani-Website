@@ -4,10 +4,15 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from time import perf_counter
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from alembic.script import ScriptDirectory
+from alembic.runtime.migration import MigrationContext
+from alembic.util.exc import CommandError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import text
 
@@ -25,9 +30,23 @@ from app.api.reports import router as reports_router
 from app.api.notifications import router as notifications_router
 from app.api.stock_master import router as stock_master_router
 from app.api.settings import router as settings_router
-from app.core.config import APP_ENV, CORS_ALLOW_ORIGINS, DATABASE_URL
-from app.core.config import MONITORING_WEBHOOK_TOKEN, MONITORING_WEBHOOK_URL
+from app.core.config import (
+    APP_ENV,
+    CORS_ALLOW_ORIGINS,
+    CSP_CONNECT_SRC,
+    DATABASE_URL,
+    DEPLOYMENT_ENV,
+    MONITORING_WEBHOOK_TOKEN,
+    MONITORING_WEBHOOK_URL,
+)
+from app.core.rate_limit import rate_limit_backend_status
 from app.ops.monitoring import WebhookMonitoringProvider, install_monitoring_provider, report_exception, report_message
+from app.core.security import (
+    CSRF_COOKIE_NAME,
+    CSRF_HEADER_NAME,
+    SESSION_COOKIE_NAME,
+    verify_csrf_token,
+)
 from app.db.base import Base
 from app.db.database import engine
 
@@ -73,16 +92,91 @@ app.add_middleware(
 )
 
 
+def _apply_security_headers(response: Response, request_id: str = "") -> None:
+    connect_sources = " ".join(["'self'", *CSP_CONNECT_SRC])
+    directives = [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "form-action 'self'",
+        "script-src 'self' https://cdn.jsdelivr.net",
+        "script-src-attr 'none'",
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: https:",
+        f"connect-src {connect_sources}",
+    ]
+    if DEPLOYMENT_ENV in {"staging", "production"}:
+        directives.append("upgrade-insecure-requests")
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    response.headers["Content-Security-Policy"] = "; ".join(directives)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    if request_id:
+        response.headers["X-Request-ID"] = request_id
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_response(request: Request, _: Exception) -> JSONResponse:
+    response = JSONResponse(status_code=500, content={"detail": "Internal server error."})
+    _apply_security_headers(response, getattr(request.state, "request_id", ""))
+    return response
+
+
 @app.middleware("http")
 async def log_request_failures(request: Request, call_next):
     started_at = perf_counter()
-    try:
-        response = await call_next(request)
-    except Exception as exc:
-        report_exception(exc, {"method": request.method, "path": request.url.path})
-        raise
+    request_id = uuid4().hex
+    request.state.request_id = request_id
+    request_context = {
+        "request_id": request_id,
+        "method": request.method,
+        "path": request.url.path,
+    }
+    response = None
+    session_cookie = request.cookies.get(SESSION_COOKIE_NAME)
+    has_bearer_auth = bool(request.headers.get("authorization", "").lower().startswith("bearer "))
+    is_auth_bootstrap_endpoint = request.url.path.rstrip("/") in {
+        "/api/auth/login",
+        "/api/auth/register",
+        "/api/auth/send-otp",
+        "/api/auth/verify-otp",
+    }
+    if (
+        session_cookie
+        and not has_bearer_auth
+        and not is_auth_bootstrap_endpoint
+        and request.method.upper() not in {"GET", "HEAD", "OPTIONS", "TRACE"}
+    ):
+        csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME, "")
+        csrf_header = request.headers.get(CSRF_HEADER_NAME, "")
+        if not csrf_cookie or not csrf_header or csrf_cookie != csrf_header or not verify_csrf_token(csrf_cookie):
+            response = JSONResponse(
+                status_code=403,
+                content={"detail": "CSRF token missing or invalid."},
+            )
+    if response is None:
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            report_exception(exc, request_context)
+            raise
+
+    _apply_security_headers(response, request_id)
+
     if response.status_code >= 500:
-        report_message("HTTP request returned a server error.", {"method": request.method, "path": request.url.path, "status": str(response.status_code), "duration_ms": f"{(perf_counter() - started_at) * 1000:.1f}"})
+        report_message(
+            "HTTP request returned a server error.",
+            {
+                **request_context,
+                "status": str(response.status_code),
+                "duration_ms": f"{(perf_counter() - started_at) * 1000:.1f}",
+            },
+        )
     return response
 
 app.include_router(ai_router, prefix="/api/ai", tags=["ai"])
@@ -111,15 +205,49 @@ def _database_status() -> str:
         return "unavailable"
 
 
+def _migration_revision_status() -> tuple[str, str | None, str | None]:
+    try:
+        with engine.connect() as connection:
+            current_revision = MigrationContext.configure(connection).get_current_revision()
+        migrations_dir = Path(__file__).resolve().parents[1] / "alembic"
+        head_revision = ScriptDirectory(str(migrations_dir)).get_current_head()
+    except (SQLAlchemyError, CommandError, OSError) as exc:
+        logger.warning("Migration readiness probe failed error_type=%s", type(exc).__name__)
+        return "unavailable", None, None
+
+    if current_revision == head_revision:
+        return "current", current_revision, head_revision
+    if DEPLOYMENT_ENV in {"staging", "production"}:
+        return ("missing" if current_revision is None else "behind"), current_revision, head_revision
+    return "not_required", current_revision, head_revision
+
+
 def _readiness_payload(response: Response) -> dict:
     database = _database_status()
-    if database != "connected":
+    migration_status, current_revision, head_revision = _migration_revision_status()
+    rate_limit_backend, rate_limit_status = rate_limit_backend_status()
+    if database != "connected" or (
+        DEPLOYMENT_ENV in {"staging", "production"} and rate_limit_status != "connected"
+    ) or (
+        DEPLOYMENT_ENV in {"staging", "production"} and migration_status != "current"
+    ):
         response.status_code = 503
     return {
-        "status": "ok" if database == "connected" else "unavailable",
+        "status": (
+            "ok"
+            if database == "connected"
+            and (DEPLOYMENT_ENV not in {"staging", "production"} or rate_limit_status == "connected")
+            and (DEPLOYMENT_ENV not in {"staging", "production"} or migration_status == "current")
+            else "unavailable"
+        ),
         "service": "cloud-kitchen-api",
         "version": "0.1.0",
         "database": database,
+        "rate_limit_backend": rate_limit_backend,
+        "rate_limit_status": rate_limit_status,
+        "migration_status": migration_status,
+        "current_revision": current_revision,
+        "head_revision": head_revision,
     }
 
 
@@ -154,6 +282,11 @@ def api_root():
             "/api/reports",
         ],
     }
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def legacy_favicon_request():
+    return RedirectResponse("/favicon.svg", status_code=307)
 
 
 reference_root = Path(__file__).resolve().parents[2] / "FRONTEND-REFERENCE-SCREEENSHOTS"

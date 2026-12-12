@@ -69,18 +69,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     listContainer.innerHTML = notifications.map(notif => {
       const isUnread = notif.status === 'unread';
       return `
-        <div class="notification-item ${isUnread ? 'unread' : ''}" data-id="${notif.id}" style="
+        <div class="notification-item ${isUnread ? 'unread' : ''}" data-id="${window.ui.escapeHtml(notif.id)}" style="
           padding: 16px 20px;
           border-bottom: 1px solid #f0f0f0;
           cursor: pointer;
           background: ${isUnread ? '#f8f9fa' : 'white'};
         ">
           <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 4px;">
-            <strong style="font-size: 14px; color: #1e2d29;">${notif.title || 'Notification'}</strong>
+            <strong style="font-size: 14px; color: #1e2d29;">${window.ui.escapeHtml(notif.title || 'Notification')}</strong>
             ${isUnread ? '<span style="width: 8px; height: 8px; background: #2e7a5d; border-radius: 50%; display: inline-block;"></span>' : ''}
           </div>
-          <p style="margin: 0; font-size: 13px; color: #64716a; line-height: 1.4;">${notif.message}</p>
-          <small style="color: #999; font-size: 11px;">${formatTime(notif.created_at)}</small>
+          <p style="margin: 0; font-size: 13px; color: #64716a; line-height: 1.4;">${window.ui.escapeHtml(notif.message || '')}</p>
+          <small style="color: #999; font-size: 11px;">${window.ui.escapeHtml(formatTime(notif.created_at))}</small>
         </div>
       `;
     }).join('');
@@ -119,7 +119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function markAsRead(notificationId) {
     try {
-      await window.api.apiRequest(`/api/notifications/${notificationId}/read`, { method: 'POST' });
+      await window.api.apiRequest(`/api/notifications/${encodeURIComponent(notificationId)}/read`, { method: 'POST' });
       await loadNotifications();
     } catch (error) {
       console.error('Failed to mark notification as read:', error);
@@ -133,7 +133,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const unreadIds = notifications.filter(n => n.status === 'unread').map(n => n.id);
 
       for (const id of unreadIds) {
-        await window.api.apiRequest(`/api/notifications/${id}/read`, { method: 'POST' });
+        await window.api.apiRequest(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
       }
 
       await loadNotifications();

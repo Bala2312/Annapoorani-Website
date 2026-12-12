@@ -7,12 +7,16 @@ from app.core.security import get_current_user, require_permission
 from app.db.session import get_db
 from app.api.auth import normalize_mobile_number
 from app.core.config import PUBLIC_ORDERING_ENABLED, PUBLIC_ORDER_RATE_LIMIT, PUBLIC_ORDER_RATE_WINDOW_SECONDS
-from app.core.rate_limit import SlidingWindowLimiter
+from app.core.rate_limit import RateLimitBackendUnavailable, RateLimiter, create_rate_limiter
 from app.services.order_service import OrderService
 from app.services.production_service import ProductionService
 
 router = APIRouter()
-public_order_limiter = SlidingWindowLimiter(PUBLIC_ORDER_RATE_LIMIT, PUBLIC_ORDER_RATE_WINDOW_SECONDS)
+public_order_limiter: RateLimiter = create_rate_limiter(
+    PUBLIC_ORDER_RATE_LIMIT,
+    PUBLIC_ORDER_RATE_WINDOW_SECONDS,
+    "public-order",
+)
 
 
 class OrderItemInput(BaseModel):
@@ -104,7 +108,13 @@ def create_public_order(payload: PublicOrderCreateRequest, request: Request, db:
             detail="Public ordering is disabled until business pricing and confirmation settings are configured.",
         )
     client_ip = request.client.host if request.client else "unknown"
-    retry_after = public_order_limiter.check(client_ip)
+    try:
+        retry_after = public_order_limiter.check(client_ip)
+    except RateLimitBackendUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Order submission is temporarily unavailable.",
+        ) from exc
     if retry_after is not None:
         raise HTTPException(
             status_code=429,
