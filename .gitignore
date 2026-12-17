@@ -4,7 +4,6 @@
 *.h5
 *.pb
 model_artifacts/
-@'
 # Local secrets and environment configuration
 .env
 .env.*
@@ -31,4 +30,16 @@ venv/
 
 # Local debugging screenshot
 /brokenwebpage.png
-'@ | Add-Content -Path .gitignore
+.neon
+node_modules/
+.dev.vars*
+!.dev.vars.example
+.wrangler/
+.cloudflare-venv/
+.venv-workers/
+python_modules/
+.wrangler-dry-run/
+uv.lock
+
+# Backups of files replaced by the UI refresh
+.claude-ui-backup/

@@ -5,10 +5,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from dotenv import load_dotenv
 from sqlalchemy.engine import make_url
 
-load_dotenv(Path(__file__).resolve().parents[3] / ".env")
+CLOUDFLARE_WORKERS = os.getenv("CLOUDFLARE_WORKERS", "").strip().lower() == "true"
+if not CLOUDFLARE_WORKERS:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 APP_NAME = os.getenv("APP_NAME", "Cloud Kitchen Inventory & AI Management System")
 APP_ENV = os.getenv("APP_ENV", "development")
@@ -21,7 +24,9 @@ if DEPLOYMENT_ENV not in _VALID_ENVS:
 if (APP_ENV in {"staging", "production"} or DEPLOYMENT_ENV in {"staging", "production"}) and APP_ENV != DEPLOYMENT_ENV:
     raise RuntimeError("APP_ENV and DEPLOYMENT_ENV must match in staging and production.")
 
-if APP_ENV == "test" and not os.getenv("DATABASE_URL"):
+if CLOUDFLARE_WORKERS:
+    DATABASE_URL = ""
+elif APP_ENV == "test" and not os.getenv("DATABASE_URL"):
     DATABASE_URL = "sqlite:///./cloud_kitchen_test.db"
 else:
     DATABASE_URL = os.getenv(
@@ -230,8 +235,8 @@ RATE_LIMIT_BACKEND = os.getenv(
     "memory" if APP_ENV in {"development", "test"} else "redis",
 ).strip().lower()
 REDIS_URL = os.getenv("REDIS_URL", "").strip()
-if RATE_LIMIT_BACKEND not in {"memory", "redis"}:
-    raise RuntimeError("RATE_LIMIT_BACKEND must be memory or redis.")
+if RATE_LIMIT_BACKEND not in {"memory", "redis", "postgres"}:
+    raise RuntimeError("RATE_LIMIT_BACKEND must be memory, redis, or postgres.")
 if RATE_LIMIT_BACKEND == "redis" and urlsplit(REDIS_URL).scheme not in {"redis", "rediss"}:
     raise RuntimeError("REDIS_URL must use the redis:// or rediss:// scheme when Redis rate limiting is enabled.")
 DATABASE_BACKUP_DIR = os.getenv("DATABASE_BACKUP_DIR", "").strip()
@@ -274,11 +279,14 @@ def validate_runtime_configuration() -> None:
             raise RuntimeError("A staging or production build cannot run with DEPLOYMENT_ENV=test.")
         if not SECRET_KEY or SECRET_KEY == "change-me-in-production" or len(SECRET_KEY) < 32:
             raise RuntimeError("SECRET_KEY must be a unique value of at least 32 characters outside development.")
-        if not DATABASE_URL or make_url(DATABASE_URL).get_backend_name() != "postgresql":
+        if not CLOUDFLARE_WORKERS and (
+            not DATABASE_URL or make_url(DATABASE_URL).get_backend_name() != "postgresql"
+        ):
             raise RuntimeError("A PostgreSQL DATABASE_URL is required outside development.")
-        parsed_database_url = make_url(DATABASE_URL)
-        if parsed_database_url.username == "postgres" and parsed_database_url.password == "postgres":
-            raise RuntimeError("Default PostgreSQL credentials are not permitted outside development.")
+        if DATABASE_URL:
+            parsed_database_url = make_url(DATABASE_URL)
+            if parsed_database_url.username == "postgres" and parsed_database_url.password == "postgres":
+                raise RuntimeError("Default PostgreSQL credentials are not permitted outside development.")
         if not CORS_ALLOW_ORIGINS or "*" in CORS_ALLOW_ORIGINS:
             raise RuntimeError("Production CORS_ALLOW_ORIGINS must contain explicit website origins.")
         if any("localhost" in origin or "127.0.0.1" in origin for origin in CORS_ALLOW_ORIGINS):
@@ -289,9 +297,14 @@ def validate_runtime_configuration() -> None:
             raise RuntimeError("Twilio SMS requires an account SID, auth token, and sender number.")
         if SMS_PROVIDER == "mock" or DEVELOPMENT_OTP_EXPOSE:
             raise RuntimeError("Mock SMS and development OTP disclosure are prohibited outside development.")
-        if RATE_LIMIT_BACKEND != "redis":
-            raise RuntimeError("Deployable environments require Redis-backed distributed rate limiting.")
-        if urlsplit(REDIS_URL).scheme != "rediss":
+        if RATE_LIMIT_BACKEND != "redis" and not (
+            CLOUDFLARE_WORKERS and RATE_LIMIT_BACKEND == "postgres"
+        ):
+            raise RuntimeError(
+                "Deployable environments require Redis-backed distributed rate limiting, "
+                "except Cloudflare Workers may use the PostgreSQL backend."
+            )
+        if RATE_LIMIT_BACKEND == "redis" and urlsplit(REDIS_URL).scheme != "rediss":
             raise RuntimeError("Deployable environments require a TLS-protected rediss:// URL for Redis.")
 
 

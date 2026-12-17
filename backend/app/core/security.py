@@ -4,13 +4,13 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
-import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, APP_ENV, SECRET_KEY
+from app.core.passwords import hash_secret, verify_secret
 from app.core.permissions import require_permission as has_permission
 from app.db.session import get_db
 from app.models.user import User
@@ -22,12 +22,12 @@ CSRF_HEADER_NAME = "X-CSRF-Token"
 SESSION_COOKIE_SECURE = APP_ENV in {"staging", "production"}
 
 
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+def hash_password(password: str, db: Session | None = None) -> str:
+    return hash_secret(password, db)
 
 
-def verify_password(password: str, password_hash: str) -> bool:
-    return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+def verify_password(password: str, password_hash: str, db: Session | None = None) -> bool:
+    return verify_secret(password, password_hash, db)
 
 
 def create_access_token(subject: str, expires_delta: int | None = None, token_version: int = 0) -> str:

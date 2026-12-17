@@ -26,7 +26,7 @@ class ContactEnquiryCreate(BaseModel):
 
 
 @router.post("")
-def submit_enquiry(payload: ContactEnquiryCreate, request: Request, db: Session = Depends(get_db)):
+async def submit_enquiry(payload: ContactEnquiryCreate, request: Request, db: Session = Depends(get_db)):
     if payload.website_url.strip():
         raise HTTPException(status_code=422, detail="Invalid enquiry submission.")
     client_ip = request.client.host if request.client else "unknown"
@@ -52,7 +52,7 @@ def submit_enquiry(payload: ContactEnquiryCreate, request: Request, db: Session 
     db.commit()
     db.refresh(enquiry)
     try:
-        EmailService.send_email(
+        await EmailService.send_email_async(
             recipient=ADMIN_VERIFICATION_EMAIL,
             subject=f"New {payload.request_type.strip()} enquiry #{enquiry.id}",
             body=(
@@ -62,6 +62,7 @@ def submit_enquiry(payload: ContactEnquiryCreate, request: Request, db: Session 
                 f"Request: {enquiry.request_type}\n\n"
                 f"Message:\n{enquiry.message}\n"
             ),
+            worker_env=request.scope.get("env"),
         )
     except RuntimeError:
         report_message(

@@ -154,5 +154,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   await loadNotifications();
-  setInterval(loadNotifications, 30000);
+  window.api.livePoll(loadNotifications, 30000);
 });

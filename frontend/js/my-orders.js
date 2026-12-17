@@ -5,9 +5,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     status.textContent = message;
     status.className = `alert alert-${variant}`;
   };
-  try {
+  let lastSnapshot = '';
+  let lastStatuses = null;
+
+  async function loadMyOrders() {
     const data = await window.api.apiRequest('/orders/mine');
     const orders = data.orders || [];
+    const snapshot = JSON.stringify(orders);
+    if (snapshot === lastSnapshot) return;
+    lastSnapshot = snapshot;
+    // Tell the customer when the kitchen moves one of their orders along.
+    const statuses = new Map(orders.map((order) => [order.id, `${order.confirmation_status}/${order.status}/${order.payment_status}`]));
+    if (lastStatuses) {
+      orders.forEach((order) => {
+        const previous = lastStatuses.get(order.id);
+        if (previous && previous !== statuses.get(order.id)) {
+          window.ui.showToast(`Order #${order.id} is now ${String(order.status).replace(/_/g, ' ')}`, 'success');
+        }
+      });
+    }
+    lastStatuses = statuses;
     root.innerHTML = orders.length ? `
       <div class="table-responsive"><table class="table mb-0">
         <thead><tr><th>Order</th><th>Items</th><th>Status</th><th>Payment</th><th>Refund</th><th>Action</th></tr></thead>
@@ -44,7 +61,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             body: JSON.stringify({ reason }),
           });
           setStatus('Order cancelled.', 'success');
-          window.location.reload();
+          await loadMyOrders();
         } catch (error) {
           setStatus(window.ui.sanitizeUserError(error, 'Unable to cancel order.'), 'danger');
           button.disabled = false;
@@ -61,13 +78,18 @@ document.addEventListener('DOMContentLoaded', async () => {
             body: JSON.stringify({ reason }),
           });
           setStatus('Refund request submitted. The kitchen will review it.', 'success');
-          window.location.reload();
+          await loadMyOrders();
         } catch (error) {
           setStatus(window.ui.sanitizeUserError(error, 'Unable to apply for refund.'), 'danger');
           button.disabled = false;
         }
       });
     });
+  }
+
+  try {
+    await loadMyOrders();
+    window.api.livePoll(loadMyOrders, 10000);
   } catch (error) {
     setStatus(window.ui.sanitizeUserError(error, 'Unable to load your orders.'), 'danger');
   }

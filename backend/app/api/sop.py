@@ -1,7 +1,9 @@
 from pathlib import Path
+import re
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -13,6 +15,8 @@ from app.models.dish import Dish, DishComponent
 from app.models.ingredient import Ingredient
 from app.models.recipe import RecipeSOP
 from app.services.sop_service import SOPService
+from app.services.worker_storage import get_worker_object, put_worker_object
+from app.core.config import CLOUDFLARE_WORKERS
 
 router = APIRouter()
 
@@ -67,6 +71,7 @@ class DishUpdateRequest(BaseModel):
 @router.post("/dish/{dish_id}/image")
 async def upload_dish_image(
     dish_id: int,
+    request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     _: object = Depends(require_permission("sop")),
@@ -85,22 +90,42 @@ async def upload_dish_image(
         raise HTTPException(status_code=422, detail="The image file is empty.")
     if len(contents) > MAX_DISH_IMAGE_BYTES:
         raise HTTPException(status_code=422, detail="The image must be 5 MB or smaller.")
+    signatures = {
+        "image/jpeg": contents.startswith(b"\xff\xd8\xff"),
+        "image/png": contents.startswith(b"\x89PNG\r\n\x1a\n"),
+        "image/webp": len(contents) >= 12 and contents[:4] == b"RIFF" and contents[8:12] == b"WEBP",
+    }
+    if not signatures.get(content_type, False):
+        raise HTTPException(status_code=422, detail="The file content does not match a JPG, PNG, or WebP image.")
 
-    upload_dir = Path(__file__).resolve().parents[3] / "frontend" / "assets" / "images" / "dishes"
-    upload_dir.mkdir(parents=True, exist_ok=True)
     filename = f"dish-{dish.id}-{uuid4().hex}{extension}"
-    destination = upload_dir / filename
-    destination.write_bytes(contents)
-
-    if dish.image_url.startswith("/assets/images/dishes/dish-"):
-        old_path = upload_dir / Path(dish.image_url).name
-        if old_path.exists():
-            old_path.unlink()
-
-    dish.image_url = f"/assets/images/dishes/{filename}"
+    if CLOUDFLARE_WORKERS:
+        await put_worker_object(request, f"dishes/{filename}", contents, content_type)
+        dish.image_url = f"/api/sop/images/{filename}"
+    else:
+        upload_dir = Path(__file__).resolve().parents[3] / "frontend" / "assets" / "images" / "dishes"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        destination = upload_dir / filename
+        destination.write_bytes(contents)
+        if dish.image_url.startswith("/assets/images/dishes/dish-"):
+            old_path = upload_dir / Path(dish.image_url).name
+            if old_path.exists():
+                old_path.unlink()
+        dish.image_url = f"/assets/images/dishes/{filename}"
     db.commit()
     db.refresh(dish)
     return {"message": "Dish image uploaded", "dish_id": dish.id, "image_url": dish.image_url}
+
+
+@router.get("/images/{image_name}", include_in_schema=False)
+async def get_dish_image(image_name: str, request: Request):
+    if not re.fullmatch(r"dish-\d+-[a-f0-9]{32}\.(?:jpg|png|webp)", image_name):
+        raise HTTPException(status_code=404, detail="Image not found.")
+    stored = await get_worker_object(request, f"dishes/{image_name}")
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Image not found.")
+    contents, content_type = stored
+    return Response(content=contents, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/dishes")

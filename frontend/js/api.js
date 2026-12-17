@@ -87,6 +87,60 @@ function createToastStack() {
   return stack;
 }
 
+// Live updates: refresh a view in the background while the tab is visible.
+// Pauses in hidden tabs (saves free-plan requests and lets the database sleep),
+// refreshes immediately when the tab comes back, and backs off on errors.
+function setLiveIndicator(state) {
+  document.querySelectorAll('[data-live-indicator]').forEach((el) => {
+    el.classList.toggle('is-offline', state === 'offline');
+    el.classList.toggle('is-paused', state === 'paused');
+    const label = el.querySelector('[data-live-label]');
+    if (!label) return;
+    if (state === 'offline') label.textContent = 'Reconnecting…';
+    else if (state === 'paused') label.textContent = 'Paused';
+    else label.textContent = `Live · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  });
+}
+
+function livePoll(task, intervalMs = 10000) {
+  let timer = null;
+  let running = false;
+  let failures = 0;
+  const schedule = () => {
+    window.clearTimeout(timer);
+    if (document.hidden) return;
+    timer = window.setTimeout(run, intervalMs * Math.min(2 ** failures, 6));
+  };
+  async function run() {
+    if (running) return;
+    if (document.hidden) { setLiveIndicator('paused'); return; }
+    running = true;
+    try {
+      await task();
+      failures = 0;
+      setLiveIndicator('live');
+    } catch (error) {
+      failures += 1;
+      setLiveIndicator('offline');
+    } finally {
+      running = false;
+      schedule();
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      window.clearTimeout(timer);
+      setLiveIndicator('paused');
+    } else {
+      run();
+    }
+  });
+  window.addEventListener('online', () => run());
+  setLiveIndicator('live');
+  schedule();
+  return { refresh: run, stop: () => window.clearTimeout(timer) };
+}
+
 function showToast(message, type = 'success') {
   const stack = createToastStack();
   const toast = document.createElement('div');
@@ -258,5 +312,5 @@ document.addEventListener('DOMContentLoaded', () => {
   wireNotificationBell();
 });
 
-window.api = { apiRequest, getAuthToken, setAuthToken, clearAuthToken, logoutCurrentUser, setRedirectAfterLogin, getRedirectAfterLogin };
+window.api = { apiRequest, getAuthToken, setAuthToken, clearAuthToken, logoutCurrentUser, setRedirectAfterLogin, getRedirectAfterLogin, livePoll };
 window.ui = { showToast, sanitizeUserError, escapeHtml };

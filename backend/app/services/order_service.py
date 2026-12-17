@@ -261,6 +261,7 @@ class OrderService:
                 "refund_amount": float(order.refund_amount or 0),
                 "refund_reason": order.refund_reason,
                 "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
+                "notes": order.notes,
                 "items": [
                     {
                         "id": item.id,

@@ -245,13 +245,54 @@ document.addEventListener('DOMContentLoaded', async () => {
       form.classList.add('d-none');
       document.querySelector('.order-summary').classList.add('d-none');
       document.querySelector('.checkout-heading').classList.add('d-none');
+      renderBill(result.bill);
       document.querySelector('#orderSuccess').classList.remove('d-none');
+      document.querySelector('#orderSuccess').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (error) {
       showCheckoutNotice(window.ui.sanitizeUserError(error, 'Unable to place the order. Please try again.'));
       submitButton.disabled = !cart.length || !publicOrderingEnabled || !pricesReady || !menuIsOpen;
       submitButton.textContent = 'Check order availability';
     }
   });
+
+  function renderBill(bill) {
+    const root = document.querySelector('#orderBill');
+    if (!root || !bill) return;
+    const esc = window.ui.escapeHtml;
+    const money = (value) => (value == null ? '—' : `₹${Number(value).toFixed(2)}`);
+    const placed = bill.placed_at ? new Date(bill.placed_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    root.innerHTML = `
+      <div class="order-bill-head">
+        <div><strong>Sri Annapoorani Veg Delight</strong><small>Order #${Number(bill.order_id)} · ${esc(placed)}</small></div>
+        <span class="order-bill-tag">Bill</span>
+      </div>
+      <div class="order-bill-customer">
+        <div><span>Name</span>${esc(bill.customer_name || '')}</div>
+        <div><span>Phone</span>${esc(bill.customer_phone || '')}</div>
+        ${bill.customer_email ? `<div><span>Email</span>${esc(bill.customer_email)}</div>` : ''}
+        <div><span>Delivery address</span>${esc(bill.delivery_address || 'Pickup')}</div>
+      </div>
+      <table class="table table-sm mb-0">
+        <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Price</th><th class="text-end">Amount</th></tr></thead>
+        <tbody>${(bill.items || []).map((item) => `
+          <tr><td>${esc(item.dish_name)}</td><td class="text-end">${Number(item.quantity)}</td>
+          <td class="text-end">${money(item.unit_price)}</td><td class="text-end">${money(item.line_total)}</td></tr>`).join('')}</tbody>
+        <tfoot>
+          <tr><td colspan="3" class="text-end">Subtotal</td><td class="text-end">${money(bill.subtotal)}</td></tr>
+          <tr><td colspan="3" class="text-end">GST (${Number(bill.gst_rate_percent ?? 18)}%)</td><td class="text-end">${money(bill.gst)}</td></tr>
+          ${Number(bill.delivery_fee) ? `<tr><td colspan="3" class="text-end">Delivery</td><td class="text-end">${money(bill.delivery_fee)}</td></tr>` : ''}
+          ${Number(bill.other_fees) ? `<tr><td colspan="3" class="text-end">Other fees</td><td class="text-end">${money(bill.other_fees)}</td></tr>` : ''}
+          <tr class="order-bill-total"><td colspan="3" class="text-end">Total payable</td><td class="text-end">${money(bill.total_amount)}</td></tr>
+        </tfoot>
+      </table>
+      <p class="small mb-0 mt-2">Payment is not collected by this website. The kitchen will confirm your order.</p>`;
+    root.classList.remove('d-none');
+    const printButton = document.querySelector('#printBill');
+    if (printButton) {
+      printButton.classList.remove('d-none');
+      printButton.onclick = () => window.print();
+    }
+  }
 
   try {
     const savedDetails = JSON.parse(localStorage.getItem('annapooraniCheckoutDetails') || 'null');

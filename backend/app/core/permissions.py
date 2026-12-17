@@ -36,7 +36,12 @@ ROLE_PERMISSIONS = {
         "tickets",
     },
     Role.STAFF: {"dashboard", "menu", "orders", "notifications"},
-    Role.CUSTOMER: {"menu", "orders", "notifications"},
+    # Customers act only through their own customer-scoped endpoints
+    # (/orders/public, /orders/mine, /customer/*, /support/tickets/mine), which
+    # check ownership themselves. Granting kitchen permissions such as "orders"
+    # here let any signed-up customer read the sales ledger, other customers'
+    # orders and mark orders paid.
+    Role.CUSTOMER: set(),
     Role.CHEF: {"dashboard", "chef_log", "production", "reports", "menu", "orders", "notifications"},
     Role.PROCUREMENT: {"inventory", "purchases", "reports", "dashboard"},
     Role.SCHEDULER: {"reports", "ai_jobs", "dashboard"},

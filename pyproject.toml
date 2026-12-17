@@ -1,0 +1,24 @@
+[project]
+name = "annapoorani-cloudflare-worker"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic==1.13.2",
+    "cryptography>=42,<51",
+    "email-validator==2.2.0",
+    "fastapi==0.115.0",
+    "pg8000>=1.31,<2",
+    "python-dotenv==1.0.1",
+    "python-multipart==0.0.9",
+    "PyJWT==2.10.1",
+    "SQLAlchemy==2.0.59",
+    "tzdata>=2024.1",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py>=1.9,<2",
+]
+
+[tool.pywrangler]
+main = "backend/cloudflare_worker.py"

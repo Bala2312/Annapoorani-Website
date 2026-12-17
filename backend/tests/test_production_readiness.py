@@ -270,6 +270,40 @@ def test_deployable_configuration_requires_tls_redis_rate_limiting():
     assert "Redis-backed distributed rate limiting" in result.stderr
 
 
+def test_cloudflare_workers_accept_postgres_rate_limiting_without_static_database_url():
+    backend_dir = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment.update({
+        "APP_ENV": "staging",
+        "DEPLOYMENT_ENV": "staging",
+        "CLOUDFLARE_WORKERS": "true",
+        "DATABASE_URL": "",
+        "SECRET_KEY": "a" * 40,
+        "MFA_ENCRYPTION_KEY": "b" * 40,
+        "CORS_ALLOW_ORIGINS": "https://preview.example",
+        "PUBLIC_APP_URL": "https://preview.example",
+        "RATE_LIMIT_BACKEND": "postgres",
+        "PUBLIC_ORDERING_ENABLED": "false",
+        "SMS_PROVIDER": "",
+        "DEVELOPMENT_OTP_EXPOSE": "false",
+    })
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.core.config import DATABASE_URL, RATE_LIMIT_BACKEND; "
+            "print(DATABASE_URL, RATE_LIMIT_BACKEND)",
+        ],
+        cwd=backend_dir,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "postgres"
+
+
 def test_redis_rate_limiter_uses_an_atomic_script_and_hashes_client_identity():
     from app.core.rate_limit import RedisSlidingWindowLimiter
 

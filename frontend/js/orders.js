@@ -182,18 +182,55 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
       }
 
+      // Website orders carry a fixed system sentence; show only what the customer wrote.
+      const customerNote = (notes) => String(notes || '')
+        .split('|')
+        .map((part) => part.trim())
+        .filter((part) => part && !part.startsWith('Order request submitted'))
+        .map((part) => part.replace(/^Customer note:\s*/, ''))
+        .join(' · ');
+      const money = (value) => (value == null ? '—' : `₹${Number(value).toFixed(2)}`);
+      const when = (value) => (value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
       orderListEl.innerHTML = displayOrders.length ? displayOrders.map((order) => `
-        <li class="list-group-item d-flex justify-content-between align-items-center">
-          <div>
-            <div><strong>Customer:</strong> ${escapeHtml(order.customer_name || 'Guest')}</div>
-            ${order.customer_phone ? `<div class="small text-muted">${escapeHtml(order.customer_phone)}</div>` : ''}
-            ${order.delivery_address ? `<div class="small text-muted">${escapeHtml(order.delivery_address)}</div>` : ''}
-            <div class="text-muted">${(order.items || []).map((item) =>
-              `${item.quantity}x ${escapeHtml(item.dish_name || `Dish ${item.dish_id}`)}${item.unit_price == null ? '' : ` · ₹${Number(item.unit_price).toFixed(2)} each`}`
-            ).join(', ') || 'No items'}</div>
-            ${order.total_amount == null ? '' : `<div class="small"><strong>Order total (incl. GST): ₹${Number(order.total_amount).toFixed(2)}</strong></div>`}
-            <small class="text-muted">Status: ${escapeHtml(order.confirmation_status || order.status)} · ${escapeHtml(order.status)}</small>
-            ${order.refund_status && order.refund_status !== 'none' ? `<div class="small text-warning">Refund: ${escapeHtml(order.refund_status)}${order.refund_reason ? ` · ${escapeHtml(order.refund_reason)}` : ''}</div>` : ''}
+        <li class="list-group-item order-detail-card" data-order-card="${escapeHtml(String(order.id))}">
+          <div class="order-detail-head">
+            <div>
+              <div class="order-detail-id">${order.id === 'draft' ? 'Draft order' : `Order #${Number(order.id)}`}</div>
+              <div class="small text-muted">${escapeHtml(when(order.placed_at))}</div>
+            </div>
+            <div class="order-detail-badges">
+              <span class="badge bg-secondary">${escapeHtml(String(order.status).replaceAll('_', ' '))}</span>
+              ${order.payment_status ? `<span class="badge ${order.payment_status === 'paid' ? 'bg-success' : 'bg-warning text-dark'}">${escapeHtml(order.payment_status)}</span>` : ''}
+            </div>
+          </div>
+          <div class="order-detail-grid">
+            <div><span class="order-detail-label">Customer</span>${escapeHtml(order.customer_name || 'Guest')}</div>
+            <div><span class="order-detail-label">Phone</span>${order.customer_phone ? `<a href="tel:${escapeHtml(order.customer_phone)}">${escapeHtml(order.customer_phone)}</a>` : '—'}</div>
+            <div><span class="order-detail-label">Email</span>${order.customer_email ? escapeHtml(order.customer_email) : '—'}</div>
+            <div><span class="order-detail-label">Confirmation</span>${escapeHtml(order.confirmation_status || '—')}</div>
+            <div class="order-detail-wide"><span class="order-detail-label">Delivery address</span>${order.delivery_address ? escapeHtml(order.delivery_address) : 'Pickup / not provided'}</div>
+            ${customerNote(order.notes) ? `<div class="order-detail-wide"><span class="order-detail-label">Customer note</span>${escapeHtml(customerNote(order.notes))}</div>` : ''}
+          </div>
+          <div class="order-detail-table-wrap">
+          <table class="table table-sm order-detail-items mb-2">
+            <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Price</th><th class="text-end">Amount</th></tr></thead>
+            <tbody>${(order.items || []).map((item) => `
+              <tr>
+                <td>${escapeHtml(item.dish_name || `Dish ${item.dish_id}`)}${item.notes ? `<div class="small text-muted">${escapeHtml(item.notes)}</div>` : ''}</td>
+                <td class="text-end">${Number(item.quantity)}</td>
+                <td class="text-end">${money(item.unit_price)}</td>
+                <td class="text-end">${money(item.line_total ?? (item.unit_price == null ? null : item.unit_price * item.quantity))}</td>
+              </tr>`).join('') || '<tr><td colspan="4">No items</td></tr>'}</tbody>
+            ${order.total_amount == null ? '' : `<tfoot>
+              <tr><td colspan="3" class="text-end">Subtotal</td><td class="text-end">${money(order.subtotal)}</td></tr>
+              <tr><td colspan="3" class="text-end">GST (${Number(order.gst_rate_percent ?? 18)}%)</td><td class="text-end">${money(order.gst)}</td></tr>
+              ${Number(order.delivery_fee) ? `<tr><td colspan="3" class="text-end">Delivery</td><td class="text-end">${money(order.delivery_fee)}</td></tr>` : ''}
+              ${Number(order.other_fees) ? `<tr><td colspan="3" class="text-end">Other fees</td><td class="text-end">${money(order.other_fees)}</td></tr>` : ''}
+              <tr class="order-detail-total"><td colspan="3" class="text-end">Total</td><td class="text-end">${money(order.total_amount)}</td></tr>
+            </tfoot>`}
+          </table>
+          </div>
+          <div class="order-detail-actions">
             ${['placed', 'included_in_batch'].includes(order.status) && order.id !== 'draft'
               ? `<button type="button" class="btn btn-sm btn-success mt-2" data-confirm-order="${Number(order.id)}">Confirm order</button>`
               : ''}
@@ -213,7 +250,6 @@ document.addEventListener('DOMContentLoaded', async () => {
               ? `<button type="button" class="btn btn-sm btn-warning mt-2 ms-1" data-approve-refund="${Number(order.id)}">Mark refunded</button><button type="button" class="btn btn-sm btn-outline-secondary mt-2 ms-1" data-reject-refund="${Number(order.id)}">Reject refund</button>`
               : ''}
           </div>
-          <span class="badge bg-secondary">${escapeHtml(order.status)}</span>
         </li>
       `).join('') : '<li class="list-group-item">No orders yet for this service</li>';
 
@@ -229,44 +265,44 @@ document.addEventListener('DOMContentLoaded', async () => {
             button.disabled = false;
           }
         });
-        orderListEl.querySelectorAll('[data-order-lifecycle]').forEach((button) => {
-          button.addEventListener('click', async () => {
-            button.disabled = true;
-            try {
-              const result = await window.api.apiRequest(`/orders/${encodeURIComponent(button.dataset.orderLifecycle)}/status`, {
-                method: 'POST',
-                body: JSON.stringify({ status: button.dataset.nextStatus }),
-              });
-              const delivery = Object.entries(result.notification_delivery || {}).map(([channel, state]) => `${channel}: ${state}`).join(', ');
-              if (delivery) window.ui.showToast(`Order updated; notifications — ${delivery}`, 'success');
-              await loadOrders();
-            } catch (error) {
-              window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to update order status.'), 'error');
-              button.disabled = false;
-            }
-          });
+      });
+      orderListEl.querySelectorAll('[data-order-lifecycle]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const result = await window.api.apiRequest(`/orders/${encodeURIComponent(button.dataset.orderLifecycle)}/status`, {
+              method: 'POST',
+              body: JSON.stringify({ status: button.dataset.nextStatus }),
+            });
+            const delivery = Object.entries(result.notification_delivery || {}).map(([channel, state]) => `${channel}: ${state}`).join(', ');
+            if (delivery) window.ui.showToast(`Order updated; notifications — ${delivery}`, 'success');
+            await loadOrders();
+          } catch (error) {
+            window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to update order status.'), 'error');
+            button.disabled = false;
+          }
         });
-        orderListEl.querySelectorAll('[data-save-payment]').forEach((button) => {
-          button.addEventListener('click', async () => {
-            button.disabled = true;
-            const orderId = button.dataset.savePayment;
-            try {
-              const result = await window.api.apiRequest(`/orders/${encodeURIComponent(orderId)}/payment`, {
-                method: 'POST',
-                body: JSON.stringify({
-                  payment_status: orderListEl.querySelector(`[data-payment-status="${orderId}"]`).value,
-                  payment_provider: 'manual',
-                  payment_reference: orderListEl.querySelector(`[data-payment-reference="${orderId}"]`).value.trim(),
-                }),
-              });
-              const delivery = Object.entries(result.notification_delivery || {}).map(([channel, state]) => `${channel}: ${state}`).join(', ');
-              window.ui.showToast(delivery ? `Payment saved; notifications — ${delivery}` : 'Payment status saved.', 'success');
-              await loadOrders();
-            } catch (error) {
-              window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to save payment status.'), 'error');
-              button.disabled = false;
-            }
-          });
+      });
+      orderListEl.querySelectorAll('[data-save-payment]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          const orderId = button.dataset.savePayment;
+          try {
+            const result = await window.api.apiRequest(`/orders/${encodeURIComponent(orderId)}/payment`, {
+              method: 'POST',
+              body: JSON.stringify({
+                payment_status: orderListEl.querySelector(`[data-payment-status="${orderId}"]`).value,
+                payment_provider: 'manual',
+                payment_reference: orderListEl.querySelector(`[data-payment-reference="${orderId}"]`).value.trim(),
+              }),
+            });
+            const delivery = Object.entries(result.notification_delivery || {}).map(([channel, state]) => `${channel}: ${state}`).join(', ');
+            window.ui.showToast(delivery ? `Payment saved; notifications — ${delivery}` : 'Payment status saved.', 'success');
+            await loadOrders();
+          } catch (error) {
+            window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to save payment status.'), 'error');
+            button.disabled = false;
+          }
         });
       });
       orderListEl.querySelectorAll('[data-approve-refund]').forEach((button) => {
@@ -585,5 +621,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadDishes();
   await loadOrders();
   setupQuantityControls();
-  setInterval(loadOrders, 5000);
+  // Live kitchen queue: announce new orders as they arrive.
+  let knownOrderIds = new Set((lastLoadedOrders || []).map((order) => order.id));
+  window.api.livePoll(async () => {
+    // Skip a refresh while the admin is typing or choosing (a redraw would wipe it).
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && focused.matches('input, select, textarea')) return;
+    await loadOrders();
+    const fresh = (lastLoadedOrders || []).filter((order) => !knownOrderIds.has(order.id));
+    fresh.forEach((order) => window.ui.showToast(`New order #${order.id}${order.customer_name ? ` from ${order.customer_name}` : ''}`, 'success'));
+    knownOrderIds = new Set((lastLoadedOrders || []).map((order) => order.id));
+  }, 5000);
 });

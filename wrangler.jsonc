@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "annapoorani-preview",
+  "main": "backend/cloudflare_worker.py",
+  "compatibility_date": "2026-12-13",
+  "compatibility_flags": ["python_workers"],
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": {
+    "directory": "./frontend/",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_WITH_HYPERDRIVE_CONFIG_ID",
+      "localConnectionString": "postgres://preview:preview@127.0.0.1:5432/annapoorani_preview"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "UPLOADS",
+      "bucket_name": "replace-with-preview-uploads"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "vars": {
+    "APP_ENV": "staging",
+    "DEPLOYMENT_ENV": "staging",
+    "RATE_LIMIT_BACKEND": "postgres",
+    "PUBLIC_ORDERING_ENABLED": "false",
+    "ORDER_CONFIRMATION_MODE": "unconfigured",
+    "PAYMENT_MODE": "unconfigured",
+    "CORS_ALLOW_ORIGINS": "https://REPLACE_WITH_WORKERS_DEV_ORIGIN",
+    "CSP_CONNECT_SRC": "https://REPLACE_WITH_WORKERS_DEV_ORIGIN",
+    "PUBLIC_APP_URL": "https://REPLACE_WITH_WORKERS_DEV_ORIGIN",
+    "EMAIL_FROM": "REPLACE_WITH_VERIFIED_SENDER",
+    "SMS_PROVIDER": ""
+  },
+  "secrets": {
+    "required": ["SECRET_KEY", "MFA_ENCRYPTION_KEY"]
+  }
+}

@@ -9,6 +9,7 @@ from app.core.security import get_current_user, get_optional_current_user, requi
 from app.db.session import get_db
 from app.api.auth import normalize_mobile_number
 from app.core.config import (
+    CLOUDFLARE_WORKERS,
     PUBLIC_ORDER_RATE_LIMIT,
     PUBLIC_ORDER_RATE_WINDOW_SECONDS,
     public_ordering_is_enabled,
@@ -42,15 +43,16 @@ def _order_gst_rate(order: Order) -> float:
 def _commit_order_event(db: Session, order: Order, event: str) -> dict[str, str]:
     outbox_ids, delivery = enqueue_order_notifications(db, order, event)
     db.commit()
-    if outbox_ids:
+    if outbox_ids and not CLOUDFLARE_WORKERS:
         delivery.update(dispatch_order_notifications(db, outbox_ids))
     return delivery
 
 
 class OrderItemInput(BaseModel):
-    dish_id: int
-    quantity: int = Field(default=1, ge=1)
-    notes: str = ""
+    dish_id: int = Field(..., gt=0)
+    # Bounded so a single request cannot create absurd totals or overflow columns.
+    quantity: int = Field(default=1, ge=1, le=500)
+    notes: str = Field(default="", max_length=255)
 
 
 class OrderCreateRequest(BaseModel):
@@ -72,15 +74,16 @@ class PublicOrderCreateRequest(BaseModel):
     customer_email: EmailStr | None = None
     notes: str = Field(default="", max_length=255)
     website_url: str = Field(default="", max_length=255)
-    items: List[OrderItemInput] = Field(min_length=1)
+    items: List[OrderItemInput] = Field(min_length=1, max_length=50)
     delivery_address: str = Field(default="", max_length=1000)
     policy_accepted: bool = False
 
 
 class OrderItemRequest(BaseModel):
-    dish_id: int
-    quantity: int = Field(default=1, ge=1)
-    notes: str = ""
+    dish_id: int = Field(..., gt=0)
+    # Bounded so a single request cannot create absurd totals or overflow columns.
+    quantity: int = Field(default=1, ge=1, le=500)
+    notes: str = Field(default="", max_length=255)
 
 
 class LockRequest(BaseModel):
@@ -244,9 +247,38 @@ def create_public_order(
         order.delivery_fee = delivery_fee
         order.other_fees = other_fees
         delivery = _commit_order_event(db, order, "received; payment pending")
-        return {"message": "Order created", "order_id": order.id, "status": order.status, "notification_delivery": delivery}
+        db.refresh(order)
+        return {
+            "message": "Order created",
+            "order_id": order.id,
+            "status": order.status,
+            "notification_delivery": delivery,
+            "bill": _public_bill(order),
+        }
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _public_bill(order: Order) -> dict:
+    """Itemised bill shown to the customer right after ordering (server prices only)."""
+    return {
+        "order_id": order.id,
+        "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+        "customer_name": order.customer_name,
+        "customer_phone": order.customer_phone,
+        "customer_email": order.customer_email,
+        "delivery_address": order.delivery_address,
+        "items": [
+            {
+                "dish_name": item.dish.name,
+                "quantity": item.quantity,
+                "unit_price": float(item.unit_price) if item.unit_price is not None else None,
+                "line_total": round(float(item.unit_price) * item.quantity, 2) if item.unit_price is not None else None,
+            }
+            for item in order.items
+        ],
+        **OrderService._order_totals(order),
+    }
 
 
 @router.post("/{order_id}/items")

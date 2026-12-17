@@ -13,12 +13,14 @@ window.ui = {
     const toast = document.createElement('div');
     toast.className = `toast-notification toast-${variant}`;
     toast.textContent = message;
+    toast.setAttribute('role', variant === 'error' ? 'alert' : 'status');
     toast.style.cssText = `
       position: fixed;
       top: 20px;
       right: 20px;
       padding: 16px 24px;
-      background: ${variant === 'success' ? '#2e7a5d' : variant === 'error' ? '#b64d3b' : '#173f34'};
+      background: ${variant === 'success' ? '#1f7a4a' : variant === 'error' ? '#b4432f' : variant === 'warning' ? '#8a6a12' : '#04301a'};
+      border-left: 4px solid #f1d65a;
       color: white;
       border-radius: 8px;
       box-shadow: 0 4px 12px rgba(0,0,0,0.15);
@@ -69,13 +71,13 @@ style.textContent = `
   .loading-state {
     text-align: center;
     padding: 40px 20px;
-    color: #64716a;
+    color: #56665b;
     font-size: 14px;
   }
   .empty-state {
     text-align: center;
     padding: 60px 20px;
-    color: #64716a;
+    color: #56665b;
     font-size: 15px;
     line-height: 1.6;
   }
@@ -107,10 +109,16 @@ document.addEventListener('DOMContentLoaded', () => {
     manager: new Set(['dashboard','inventory','purchases','sop','menu','orders','production','chef_log','reconciliation','reports','settings','stock_master','contact','notifications','tickets']),
     staff: new Set(['dashboard','menu','orders','notifications']),
     chef: new Set(['dashboard','chef_log','production','reports','menu','orders','notifications']),
-    customer: new Set(['menu','orders','notifications']),
+    customer: new Set(),
   };
   const allowed = rolePermissions[role] || new Set();
-  const sidebarLinks = document.querySelectorAll('.nav-link');
+  // Kitchen pages are staff-only. The API already refuses customers; send them to their own orders instead of an empty shell.
+  if (role === 'customer' && document.querySelector('.sidebar-nav')) {
+    window.location.replace('/pages/my-orders.html');
+    return;
+  }
+  // Only filter the kitchen sidebar; Bootstrap tabs also use .nav-link.
+  const sidebarLinks = document.querySelectorAll('.sidebar-nav .nav-link');
   sidebarLinks.forEach((link) => {
     const href = String(link.getAttribute('href') || '');
     const permission = href.includes('stock-master') ? 'stock_master'
@@ -130,6 +138,32 @@ document.addEventListener('DOMContentLoaded', () => {
       : '';
     if (permission && !allowed.has('*') && !allowed.has(permission)) link.style.display = 'none';
   });
+  // Show the signed-in person instead of the static "Admin" placeholder.
+  try {
+    const profile = JSON.parse(localStorage.getItem('ck_user') || '{}');
+    const displayName = String(profile.name || profile.username || '').trim();
+    if (displayName) {
+      const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'AK';
+      const roleLabel = profile.role ? String(profile.role).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Kitchen Ops';
+      document.querySelectorAll('.user-chip').forEach((chip) => {
+        const avatar = chip.querySelector('.user-avatar');
+        const nameEl = chip.querySelector('.user-avatar + div > div');
+        const roleEl = chip.querySelector('.user-avatar + div > small');
+        if (avatar) avatar.textContent = initials;
+        if (nameEl) nameEl.textContent = displayName;
+        if (roleEl) roleEl.textContent = roleLabel;
+      });
+      document.querySelectorAll('.profile-pill').forEach((pill) => {
+        const badge = pill.querySelector('.profile-badge');
+        if (!badge) return;
+        badge.textContent = initials;
+        pill.replaceChildren(badge, document.createTextNode(displayName));
+      });
+    }
+  } catch (error) {
+    // Keep the static placeholder when no profile is stored.
+  }
+
   const topbarActions = document.querySelector('.topbar-actions');
   if (!topbarActions || document.getElementById('logoutButton')) return;
 
@@ -147,3 +181,11 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.ComponentHelpers = window.ui;
+
+// Bootstrap puts its dark backdrop on <body>. A modal nested inside the page layout
+// ends up underneath that backdrop (the page looks frozen), so lift modals to <body>.
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.modal').forEach((modal) => {
+    if (modal.parentElement !== document.body) document.body.appendChild(modal);
+  });
+});

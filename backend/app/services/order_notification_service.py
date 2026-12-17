@@ -94,6 +94,7 @@ def _claim_order_notifications(
     db: Session,
     *,
     outbox_ids: list[int] | None = None,
+    channels: list[str] | None = None,
     limit: int = 100,
 ) -> list[tuple[int, str, str, str | None, str, str | None, int]]:
     now = datetime.now(timezone.utc)
@@ -109,6 +110,8 @@ def _claim_order_notifications(
         ),
     )
     query = db.query(OrderNotificationOutbox).filter(due)
+    if channels is not None:
+        query = query.filter(OrderNotificationOutbox.channel.in_(channels))
     if outbox_ids is not None:
         if not outbox_ids:
             return []
@@ -225,6 +228,55 @@ def dispatch_order_notifications(db: Session, outbox_ids: list[int]) -> dict[str
 def dispatch_due_order_notifications(db: Session, limit: int = 100) -> dict[str, int]:
     claimed = _claim_order_notifications(db, limit=limit)
     processed = _process_claimed(db, claimed)
+    statuses = list(processed.values())
+    return {
+        "claimed": len(claimed),
+        "sent": statuses.count("sent"),
+        "retrying": statuses.count("pending"),
+        "failed": statuses.count("failed"),
+    }
+
+
+async def dispatch_due_order_notifications_cloudflare(db: Session, worker_env) -> dict[str, int]:
+    claimed = _claim_order_notifications(db, channels=["email", "sms"], limit=10)
+    processed: dict[int, str] = {}
+    for outbox_id, _, recipient, subject, body, html_body, attempts in claimed:
+        row = db.get(OrderNotificationOutbox, outbox_id)
+        if row is None:
+            continue
+        try:
+            if row.channel == "email":
+                await EmailService.send_email_async(
+                    recipient=recipient,
+                    subject=subject or "Order update",
+                    body=body,
+                    html_body=html_body,
+                    worker_env=worker_env,
+                )
+            elif row.channel == "sms":
+                await SMSService.send_message_async(recipient, body, worker_env)
+            else:
+                raise ValueError(f"Unsupported order notification channel: {row.channel}")
+        except Exception as exc:
+            row.last_error = type(exc).__name__
+            row.locked_until = None
+            if attempts >= MAX_ATTEMPTS:
+                row.status = "failed"
+                report_message(
+                    "Order notification exhausted its retry attempts.",
+                    {"order_id": str(row.order_id), "outbox_id": str(row.id), "channel": row.channel},
+                )
+            else:
+                row.status = "pending"
+                delay = min(timedelta(seconds=30 * (2 ** (attempts - 1))), MAX_RETRY_DELAY)
+                row.next_attempt_at = datetime.now(timezone.utc) + delay
+        else:
+            row.status = "sent"
+            row.sent_at = datetime.now(timezone.utc)
+            row.last_error = None
+            row.locked_until = None
+        db.commit()
+        processed[outbox_id] = row.status
     statuses = list(processed.values())
     return {
         "claimed": len(claimed),

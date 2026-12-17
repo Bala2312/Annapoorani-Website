@@ -8,6 +8,40 @@ function publicNavigationEscape(value = '') {
   })[character]);
 }
 
+function setupPublicNavToggle(nav) {
+  const header = nav.closest('.public-header');
+  if (!header || header.querySelector('.public-nav-toggle')) return;
+  if (!nav.id) nav.id = 'publicNav';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'public-nav-toggle';
+  toggle.setAttribute('aria-label', 'Open menu');
+  toggle.setAttribute('aria-controls', nav.id);
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.innerHTML = '<span aria-hidden="true"></span>';
+  nav.parentElement.insertBefore(toggle, nav);
+  header.classList.add('js-nav');
+
+  const setOpen = (open) => {
+    nav.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  };
+  toggle.addEventListener('click', () => setOpen(!nav.classList.contains('open')));
+  nav.addEventListener('click', (event) => {
+    if (event.target.closest('a')) setOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && nav.classList.contains('open')) {
+      setOpen(false);
+      toggle.focus();
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (nav.classList.contains('open') && !header.contains(event.target)) setOpen(false);
+  });
+}
+
 function getPublicCart() {
   try {
     const items = JSON.parse(localStorage.getItem('annapooraniCart') || '[]');
@@ -34,8 +68,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const policies = document.createElement('a');
     policies.href = '/policies.html';
     policies.textContent = 'Policies';
-    nav.appendChild(policies);
+    // Keep a consistent order: Policies sits before Login when Login exists.
+    nav.insertBefore(policies, nav.querySelector('a[href="/pages/login.html"]'));
   }
+
+  setupPublicNavToggle(nav);
 
   let profile = {};
   try {
@@ -69,7 +106,8 @@ document.addEventListener('DOMContentLoaded', () => {
     cart = document.createElement('a');
     cart.href = '#';
     cart.className = 'cart-indicator';
-    cart.innerHTML = '<span class="cart-count badge rounded-pill bg-danger" style="display:none;">0</span><span>Cart</span>';
+    cart.setAttribute('aria-label', 'View cart');
+    cart.innerHTML = '<span>Cart</span><span class="cart-count badge rounded-pill" style="display:none;">0</span>';
     nav.appendChild(cart);
   }
 
@@ -88,8 +126,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const path = window.location.pathname;
   nav.querySelectorAll('a').forEach((link) => {
     const href = link.getAttribute('href');
-    if (href === path || (path === '/' && href === '/') || (path === '/menu.html' && href === '/menu.html')) {
-      link.classList.add('active');
-    }
+    const isCurrent = href === path || (path === '/index.html' && href === '/');
+    link.classList.toggle('active', isCurrent);
+    if (isCurrent) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   });
 });

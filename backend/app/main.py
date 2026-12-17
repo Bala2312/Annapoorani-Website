@@ -36,6 +36,7 @@ from app.api.customer import router as customer_router
 from app.api.support import router as support_router
 from app.core.config import (
     APP_ENV,
+    CLOUDFLARE_WORKERS,
     CORS_ALLOW_ORIGINS,
     CSP_CONNECT_SRC,
     DATABASE_URL,
@@ -52,7 +53,7 @@ from app.core.security import (
     verify_csrf_token,
 )
 from app.db.base import Base
-from app.db.database import engine
+from app.db.database import engine, get_engine
 
 logger = logging.getLogger("app.request")
 logging.basicConfig(
@@ -61,18 +62,20 @@ logging.basicConfig(
 )
 
 def initialize_database() -> None:
+    if CLOUDFLARE_WORKERS:
+        return
     if APP_ENV == "test":
         if not DATABASE_URL.startswith("sqlite"):
             raise RuntimeError("Test startup may only reset an isolated SQLite database.")
-        Base.metadata.drop_all(bind=engine)
-        Base.metadata.create_all(bind=engine)
+        Base.metadata.drop_all(bind=get_engine())
+        Base.metadata.create_all(bind=get_engine())
     elif APP_ENV == "development" and DATABASE_URL.startswith("sqlite"):
-        Base.metadata.create_all(bind=engine)
+        Base.metadata.create_all(bind=get_engine())
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-    if MONITORING_WEBHOOK_URL:
+    if MONITORING_WEBHOOK_URL and not CLOUDFLARE_WORKERS:
         install_monitoring_provider(
             WebhookMonitoringProvider(MONITORING_WEBHOOK_URL, MONITORING_WEBHOOK_TOKEN)
         )
@@ -85,6 +88,11 @@ app = FastAPI(
     version="0.1.0",
     description="Python-first backend for daily kitchen operations, inventory, and AI forecasting.",
     lifespan=lifespan,
+    # Interactive API docs expose every route and schema; keep them off in
+    # deployable environments.
+    docs_url=None if DEPLOYMENT_ENV in {"staging", "production"} else "/docs",
+    redoc_url=None if DEPLOYMENT_ENV in {"staging", "production"} else "/redoc",
+    openapi_url=None if DEPLOYMENT_ENV in {"staging", "production"} else "/openapi.json",
 )
 
 app.add_middleware(
@@ -205,7 +213,7 @@ app.include_router(support_router, prefix="/api/support", tags=["support"])
 
 def _database_status() -> str:
     try:
-        with engine.connect() as connection:
+        with get_engine().connect() as connection:
             connection.execute(text("SELECT 1"))
         return "connected"
     except SQLAlchemyError as exc:
@@ -215,7 +223,7 @@ def _database_status() -> str:
 
 def _migration_revision_status() -> tuple[str, str | None, str | None]:
     try:
-        with engine.connect() as connection:
+        with get_engine().connect() as connection:
             current_revision = MigrationContext.configure(connection).get_current_revision()
         migrations_dir = Path(__file__).resolve().parents[1] / "alembic"
         head_revision = ScriptDirectory(str(migrations_dir)).get_current_head()

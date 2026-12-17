@@ -306,7 +306,7 @@ def allergy_warnings(
 
 
 @router.post("/account/email/request")
-def request_email_change(
+async def request_email_change(
     payload: EmailChangeRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -319,7 +319,7 @@ def request_email_change(
     if db.query(User.id).filter(User.email == email, User.id != current_user.id).first():
         raise HTTPException(status_code=409, detail="That email is already in use.")
     _enforce_contact_change_rate_limit(request, email)
-    result = EmailService.send_otp(db, email)
+    result = await EmailService.send_otp_for_request(db, email, request.scope.get("env"))
     if result["status"] != "sent":
         code = 429 if result["status"] == "cooldown" else 503
         raise HTTPException(status_code=code, detail=result.get("message", "Unable to send verification code."))
@@ -344,7 +344,7 @@ def confirm_email_change(
 
 
 @router.post("/account/phone/request")
-def request_phone_change(
+async def request_phone_change(
     payload: PhoneChangeRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -359,7 +359,7 @@ def request_phone_change(
     if db.query(User.id).filter(User.mobile_number == phone, User.id != current_user.id).first():
         raise HTTPException(status_code=409, detail="That phone number is already in use.")
     _enforce_contact_change_rate_limit(request, phone)
-    result = SMSService.send_otp(db, phone)
+    result = await SMSService.send_otp_for_request(db, phone)
     if result["status"] != "sent":
         code = 429 if result["status"] == "cooldown" else 503
         raise HTTPException(status_code=code, detail=result.get("message", "Unable to send verification code."))
@@ -391,12 +391,12 @@ def change_password(
     current_user: User = Depends(get_current_user),
 ):
     _require_customer(current_user)
-    if not verify_password(payload.current_password, current_user.password_hash):
+    if not verify_password(payload.current_password, current_user.password_hash, db):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
     _check_new_password(payload.new_password)
-    if verify_password(payload.new_password, current_user.password_hash):
+    if verify_password(payload.new_password, current_user.password_hash, db):
         raise HTTPException(status_code=422, detail="Choose a password you have not used before.")
-    current_user.password_hash = hash_password(payload.new_password)
+    current_user.password_hash = hash_password(payload.new_password, db)
     current_user.token_version += 1
     now = datetime.now(timezone.utc)
     db.query(PasswordResetToken).filter(
@@ -547,7 +547,7 @@ def delete_account(
     _require_customer(current_user)
     if payload.confirmation != "DELETE ACCOUNT":
         raise HTTPException(status_code=422, detail="Type DELETE ACCOUNT to confirm.")
-    if not verify_password(payload.current_password, current_user.password_hash):
+    if not verify_password(payload.current_password, current_user.password_hash, db):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
 
     user_id = current_user.id

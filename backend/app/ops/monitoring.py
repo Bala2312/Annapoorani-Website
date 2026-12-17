@@ -1,9 +1,11 @@
 import json
 import logging
+from contextlib import nullcontext
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from threading import RLock
 from typing import Mapping, Protocol
+
+from app.core.config import CLOUDFLARE_WORKERS
 
 logger = logging.getLogger("app.monitoring")
 
@@ -72,7 +74,12 @@ class WebhookMonitoringProvider:
 
 
 _provider: MonitoringProvider = LoggingMonitoringProvider()
-_provider_lock = RLock()
+if CLOUDFLARE_WORKERS:
+    _provider_lock = nullcontext()
+else:
+    from threading import RLock
+
+    _provider_lock = RLock()
 
 
 def install_monitoring_provider(provider: MonitoringProvider) -> None:

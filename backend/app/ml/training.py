@@ -1,5 +1,6 @@
 """Leakage-safe candidate training for SOP correction factors."""
 import json
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,6 +14,21 @@ from app.models.ai_learning import LearningObservation, ModelUpdateLog
 
 MIN_OBSERVATIONS = 20
 MODEL_ROOT = Path(__file__).resolve().parents[3] / "runtime_models"
+# Predictions are made per ingredient for a whole service, where no single dish
+# applies, so the dish is not a model input. Older artifacts used LEGACY_FEATURE_SCHEMA.
+FEATURE_SCHEMA = ["ingredient_id", "day_of_week", "sop_requirement"]
+LEGACY_FEATURE_SCHEMA = ["ingredient_id", "dish_id", "day_of_week", "sop_requirement"]
+logger = logging.getLogger(__name__)
+
+
+def feature_row(schema, *, ingredient_id, day_of_week, sop_requirement, dish_id=0) -> list[float]:
+    values = {
+        "ingredient_id": float(ingredient_id or 0),
+        "dish_id": float(dish_id or 0),
+        "day_of_week": float(day_of_week),
+        "sop_requirement": float(sop_requirement),
+    }
+    return [values[name] for name in schema]
 
 
 def _rows(db):
@@ -29,8 +45,17 @@ def _rows(db):
     return data
 
 
-def _features(rows):
-    return np.array([[float(row.ingredient_id or 0), float(row.dish_id or 0), float(row.created_at.weekday()), float(row.predicted_value)] for row, _ in rows])
+def _features(rows, schema=FEATURE_SCHEMA):
+    return np.array([
+        feature_row(
+            schema,
+            ingredient_id=row.ingredient_id,
+            dish_id=row.dish_id,
+            day_of_week=row.created_at.weekday(),
+            sop_requirement=row.predicted_value,
+        )
+        for row, _ in rows
+    ])
 
 
 def train_correction_champion(db):
@@ -54,7 +79,8 @@ def train_correction_champion(db):
     incumbent_score = scores["deterministic_baseline"]
     incumbent_name = "deterministic_baseline"
     if existing is not None:
-        incumbent_score = float(np.mean(np.abs(y_test - existing["model"].predict(x_test))))
+        incumbent_x = _features(test, existing.get("feature_schema", LEGACY_FEATURE_SCHEMA))
+        incumbent_score = float(np.mean(np.abs(y_test - existing["model"].predict(incumbent_x))))
         incumbent_name = f"existing:{existing.get('version', existing.get('model_name', 'champion'))}"
         scores[incumbent_name] = incumbent_score
 
@@ -79,7 +105,7 @@ def train_correction_champion(db):
     artifact = {
         "version": version,
         "model": fitted[champion],
-        "feature_schema": ["ingredient_id", "dish_id", "day_of_week", "sop_requirement"],
+        "feature_schema": FEATURE_SCHEMA,
         "model_name": champion,
         "trained_at": trained_at.isoformat(),
         "observations_available": len(rows),
@@ -114,7 +140,16 @@ def load_champion():
         raise ValueError("Champion artifact path must remain inside the model directory.") from exc
     if not path.is_file():
         return None
-    return joblib.load(path) if path.exists() else None
+    try:
+        artifact = joblib.load(path)
+    except Exception:  # damaged file or a scikit-learn version it cannot unpickle
+        logger.exception("Could not load the ingredient correction model; using history instead.")
+        return None
+    if not isinstance(artifact, dict) or "model" not in artifact:
+        logger.error("Ingredient correction model artifact is malformed; using history instead.")
+        return None
+    artifact.setdefault("feature_schema", LEGACY_FEATURE_SCHEMA)
+    return artifact
 
 
 def _record_training_evaluation(db, status: str, scores: dict[str, float], observations: int, model_name: str) -> None:

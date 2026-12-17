@@ -4,6 +4,7 @@ import json
 
 from sqlalchemy.orm import Session
 
+from app.core.config import CLOUDFLARE_WORKERS
 from app.models.ai_learning import LearningObservation
 from app.models.ingredient import Ingredient
 from app.models.inventory import InventoryMovement
@@ -83,8 +84,15 @@ class ProductionService:
             if row.ingredient_id is not None:
                 history_by_ingredient[int(row.ingredient_id)].append(row)
 
-        from app.ml.training import load_champion
-        champion = load_champion()
+        champion = None
+        feature_row = None
+        if not CLOUDFLARE_WORKERS:
+            try:
+                from app.ml.training import feature_row, load_champion
+
+                champion = load_champion()
+            except (ImportError, ValueError):
+                champion = None
         predictions = []
         statuses = []
         for row in ingredient_rows:
@@ -97,12 +105,20 @@ class ProductionService:
                 actual = float(observation.actual_value or 0.0)
                 if predicted > 0:
                     ratios.append(actual / predicted)
+            correction_factor = None
             if champion is not None:
-                model = champion["model"]
-                feature = [[ingredient_id, 0, daily_menu.service_date.weekday(), baseline_quantity]]
-                correction_factor = max(0.0, float(model.predict(feature)[0]))
-                source = f"trained_ml:{champion['model_name']}"
-            else:
+                try:
+                    feature = [feature_row(
+                        champion["feature_schema"],
+                        ingredient_id=ingredient_id,
+                        day_of_week=daily_menu.service_date.weekday(),
+                        sop_requirement=baseline_quantity,
+                    )]
+                    correction_factor = max(0.0, float(champion["model"].predict(feature)[0]))
+                    source = f"trained_ml:{champion['model_name']}"
+                except Exception:  # never let a bad model block the kitchen
+                    correction_factor = None
+            if correction_factor is None:
                 correction_factor = sum(ratios) / len(ratios) if ratios else 1.0
                 source = "history_correction" if ratios else "deterministic_sop_baseline"
             corrected_quantity = max(0.0, baseline_quantity * correction_factor)

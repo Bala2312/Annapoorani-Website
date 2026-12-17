@@ -1,11 +1,11 @@
 import smtplib
 import secrets
-import bcrypt
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from sqlalchemy.orm import Session
 
 from app.core import config
+from app.core.passwords import hash_secret, verify_secret
 from app.models.user import EmailOTPChallenge
 
 
@@ -15,12 +15,60 @@ EMAIL_OTP_MAX_ATTEMPTS = 5
 
 class EmailService:
     @staticmethod
-    def is_configured() -> bool:
+    def is_configured(worker_env=None) -> bool:
+        if config.CLOUDFLARE_WORKERS:
+            return bool(
+                worker_env
+                and getattr(worker_env, "EMAIL", None)
+                and config.EMAIL_FROM
+            )
         return bool(
             config.SMTP_HOST
             and config.SMTP_USERNAME
             and config.SMTP_PASSWORD
             and config.SMTP_FROM
+        )
+
+    @staticmethod
+    def is_configured_for_request(worker_env=None) -> bool:
+        return (
+            EmailService.is_configured(worker_env)
+            if config.CLOUDFLARE_WORKERS
+            else EmailService.is_configured()
+        )
+
+    @staticmethod
+    async def send_email_async(
+        *,
+        recipient: str,
+        subject: str,
+        body: str,
+        html_body: str | None = None,
+        worker_env=None,
+    ) -> None:
+        if config.CLOUDFLARE_WORKERS:
+            if not EmailService.is_configured(worker_env):
+                raise RuntimeError("Cloudflare Email Sending is not configured.")
+            from js import Object
+            from pyodide.ffi import to_js
+
+            payload = {
+                "to": recipient,
+                "from": config.EMAIL_FROM,
+                "subject": subject,
+                "text": body,
+            }
+            if html_body:
+                payload["html"] = html_body
+            await worker_env.EMAIL.send(
+                to_js(payload, dict_converter=Object.fromEntries)
+            )
+            return
+        EmailService.send_email(
+            recipient=recipient,
+            subject=subject,
+            body=body,
+            html_body=html_body,
         )
 
     @staticmethod
@@ -47,7 +95,7 @@ class EmailService:
             server.send_message(message)
 
     @staticmethod
-    def send_otp(db: Session, email: str) -> dict:
+    async def send_otp_async(db: Session, email: str, worker_env=None) -> dict:
         normalized = email.strip().lower()
         now = datetime.now(timezone.utc)
         challenge = db.query(EmailOTPChallenge).filter(EmailOTPChallenge.email == normalized).first()
@@ -61,7 +109,50 @@ class EmailService:
         if challenge is None:
             challenge = EmailOTPChallenge(email=normalized, otp_hash="", expires_at=now)
             db.add(challenge)
-        challenge.otp_hash = bcrypt.hashpw(code.encode(), bcrypt.gensalt()).decode()
+        challenge.otp_hash = hash_secret(code, db)
+        challenge.expires_at = now + timedelta(minutes=EMAIL_OTP_TTL_MINUTES)
+        challenge.sent_at = now
+        challenge.attempts = 0
+        challenge.consumed_at = None
+        db.flush()
+        if not EmailService.is_configured(worker_env):
+            db.rollback()
+            return {"status": "config_required", "message": "SMTP email delivery is not configured."}
+        try:
+            await EmailService.send_email_async(
+                recipient=normalized,
+                subject="Your Annapoorani verification code",
+                body=f"Your Annapoorani verification code is {code}. It expires in 10 minutes.",
+                worker_env=worker_env,
+            )
+        except Exception:
+            db.rollback()
+            return {"status": "delivery_failed", "message": "Unable to deliver email OTP."}
+        db.commit()
+        return {
+            "status": "sent",
+            "provider": "cloudflare" if config.CLOUDFLARE_WORKERS else "smtp",
+            "message": "OTP sent.",
+        }
+
+    @staticmethod
+    def send_otp(db: Session, email: str) -> dict:
+        if config.CLOUDFLARE_WORKERS:
+            raise RuntimeError("Cloudflare OTP delivery must use send_otp_async.")
+        normalized = email.strip().lower()
+        now = datetime.now(timezone.utc)
+        challenge = db.query(EmailOTPChallenge).filter(EmailOTPChallenge.email == normalized).first()
+        if challenge and challenge.sent_at:
+            sent_at = challenge.sent_at
+            if sent_at.tzinfo is None:
+                sent_at = sent_at.replace(tzinfo=timezone.utc)
+            if (now - sent_at).total_seconds() < 60:
+                return {"status": "cooldown", "message": "Please wait before requesting another OTP."}
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        if challenge is None:
+            challenge = EmailOTPChallenge(email=normalized, otp_hash="", expires_at=now)
+            db.add(challenge)
+        challenge.otp_hash = hash_secret(code, db)
         challenge.expires_at = now + timedelta(minutes=EMAIL_OTP_TTL_MINUTES)
         challenge.sent_at = now
         challenge.attempts = 0
@@ -83,6 +174,12 @@ class EmailService:
         return {"status": "sent", "provider": "smtp", "message": "OTP sent."}
 
     @staticmethod
+    async def send_otp_for_request(db: Session, email: str, worker_env=None) -> dict:
+        if config.CLOUDFLARE_WORKERS:
+            return await EmailService.send_otp_async(db, email, worker_env)
+        return EmailService.send_otp(db, email)
+
+    @staticmethod
     def verify_otp(db: Session, email: str, otp: str) -> bool:
         normalized = email.strip().lower()
         challenge = db.query(EmailOTPChallenge).filter(EmailOTPChallenge.email == normalized).first()
@@ -98,7 +195,7 @@ class EmailService:
         if consumed_at or expires_at < now or challenge.attempts >= EMAIL_OTP_MAX_ATTEMPTS:
             return False
         challenge.attempts += 1
-        if not bcrypt.checkpw(otp.strip().encode(), challenge.otp_hash.encode()):
+        if not verify_secret(otp.strip(), challenge.otp_hash, db):
             db.commit()
             return False
         challenge.consumed_at = now

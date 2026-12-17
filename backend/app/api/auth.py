@@ -33,6 +33,7 @@ from app.core.config import (
     AUTH_RATE_LIMIT,
     AUTH_RATE_WINDOW_SECONDS,
     CUSTOMER_PASSWORD_RESET_TTL_MINUTES,
+    DEPLOYMENT_ENV,
     PUBLIC_APP_URL,
     OTP_RATE_LIMIT,
     SMS_CONFIGURED,
@@ -299,7 +300,7 @@ def ensure_default_admin(db: Session) -> None:
 
     Production and staging should still require explicit admin provisioning.
     """
-    if APP_ENV in {"production", "staging"}:
+    if APP_ENV in {"production", "staging"} or DEPLOYMENT_ENV in {"production", "staging"}:
         return
 
     default_username = os.getenv("DEFAULT_ADMIN_USERNAME", "admin")
@@ -318,7 +319,7 @@ def ensure_default_admin(db: Session) -> None:
                 username=default_username,
                 email=f"{default_username}@cloudkitchen.local",
                 mobile_number=None,
-                password_hash=hash_password(default_password),
+                password_hash=hash_password(default_password, db),
                 full_name="Kitchen Admin",
                 role_id=role.id,
                 is_active=True,
@@ -340,7 +341,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         user = db.query(User).filter(User.id == int(identifier)).first()
     if user is None:
         user = db.query(User).filter(or_(User.username == identifier, User.email == identifier.lower())).first()
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not user or not verify_password(payload.password, user.password_hash, db):
         raise HTTPException(status_code=401, detail="Invalid username or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is inactive")
@@ -357,7 +358,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
 
 
 @router.post("/password-reset/request")
-def request_password_reset(
+async def request_password_reset(
     payload: PasswordResetRequest,
     request: Request,
     response: Response,
@@ -377,7 +378,8 @@ def request_password_reset(
     db.query(PasswordResetToken).filter(
         (PasswordResetToken.expires_at <= now) | PasswordResetToken.consumed_at.is_not(None)
     ).delete(synchronize_session=False)
-    if user and EmailService.is_configured():
+    worker_env = request.scope.get("env")
+    if user and EmailService.is_configured_for_request(worker_env):
         db.query(PasswordResetToken).filter(
             PasswordResetToken.user_id == user.id,
             PasswordResetToken.consumed_at.is_(None),
@@ -393,7 +395,7 @@ def request_password_reset(
         db.commit()
         reset_url = f"{PUBLIC_APP_URL}/pages/login.html#reset_token={token}"
         try:
-            EmailService.send_email(
+            await EmailService.send_email_async(
                 recipient=user.email,
                 subject="Reset your Annapoorani account password",
                 body=(
@@ -401,6 +403,7 @@ def request_password_reset(
                     f"Use this one-time link within {CUSTOMER_PASSWORD_RESET_TTL_MINUTES} minutes:\n{reset_url}\n"
                     "If you did not request this, you can ignore this email."
                 ),
+                worker_env=worker_env,
             )
         except Exception as exc:
             report_message(
@@ -445,7 +448,7 @@ def confirm_password_reset(
     if user is None or not user.is_active:
         raise HTTPException(status_code=400, detail="This password reset link is invalid or expired.")
     reset.consumed_at = now
-    user.password_hash = hash_password(payload.new_password)
+    user.password_hash = hash_password(payload.new_password, db)
     user.token_version += 1
     db.query(AdminMFAChallenge).filter(
         AdminMFAChallenge.user_id == user.id,
@@ -526,7 +529,7 @@ def setup_admin_mfa(
         raise HTTPException(status_code=403, detail="Administrator access is required.")
     if current_user.mfa_enabled:
         raise HTTPException(status_code=409, detail="Administrator MFA is already enabled.")
-    if not verify_password(payload.current_password, current_user.password_hash):
+    if not verify_password(payload.current_password, current_user.password_hash, db):
         raise HTTPException(status_code=401, detail="Current password is incorrect.")
     enrollment = _start_mfa_enrollment(current_user)
     db.commit()
@@ -634,7 +637,7 @@ def disable_admin_mfa(
         raise HTTPException(status_code=403, detail="Administrator access is required.")
     if ADMIN_MFA_REQUIRED:
         raise HTTPException(status_code=403, detail="Administrator MFA is required in this deployment.")
-    if not verify_password(payload.current_password, current_user.password_hash):
+    if not verify_password(payload.current_password, current_user.password_hash, db):
         raise HTTPException(status_code=401, detail="Current password is incorrect.")
     if not current_user.mfa_enabled or not current_user.mfa_secret_encrypted:
         raise HTTPException(status_code=409, detail="Administrator MFA is not enabled.")
@@ -686,13 +689,13 @@ def current_session(response: Response, current_user: User = Depends(get_current
 
 
 @router.post("/send-otp")
-def send_otp(payload: OTPRequest, request: Request, db: Session = Depends(get_db)):
+async def send_otp(payload: OTPRequest, request: Request, db: Session = Depends(get_db)):
     normalized_mobile = normalize_mobile_number(payload.mobile_number)
     if not normalized_mobile:
         raise HTTPException(status_code=422, detail="A valid mobile number is required")
     _enforce_rate_limit(request, normalized_mobile, otp_ip_limiter, otp_phone_limiter)
 
-    result = SMSService.send_otp(db, normalized_mobile)
+    result = await SMSService.send_otp_for_request(db, normalized_mobile)
     if result.get("status") == "config_required":
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -716,10 +719,10 @@ def verify_otp(payload: OTPVerifyRequest, request: Request, db: Session = Depend
 
 
 @router.post("/send-email-otp")
-def send_email_otp(payload: EmailOTPRequest, request: Request, db: Session = Depends(get_db)):
+async def send_email_otp(payload: EmailOTPRequest, request: Request, db: Session = Depends(get_db)):
     normalized_email = payload.email.lower()
     _enforce_rate_limit(request, normalized_email, otp_ip_limiter, otp_verify_phone_limiter)
-    result = EmailService.send_otp(db, normalized_email)
+    result = await EmailService.send_otp_for_request(db, normalized_email, request.scope.get("env"))
     if result.get("status") == "config_required":
         raise HTTPException(status_code=503, detail=result.get("message", "Email OTP delivery is not configured."))
     if result.get("status") in {"cooldown", "delivery_failed"}:
@@ -737,7 +740,7 @@ def verify_email_otp(payload: EmailOTPVerifyRequest, request: Request, db: Sessi
 
 
 @router.post("/admin/request-otp")
-def request_admin_provisioning_otp(
+async def request_admin_provisioning_otp(
     request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -752,10 +755,10 @@ def request_admin_provisioning_otp(
         otp_phone_limiter,
     )
     channels = []
-    email_result = EmailService.send_otp(db, ADMIN_VERIFICATION_EMAIL)
+    email_result = await EmailService.send_otp_for_request(db, ADMIN_VERIFICATION_EMAIL, request.scope.get("env"))
     if email_result["status"] == "sent":
         channels.append("email")
-    sms_result = SMSService.send_otp(db, ADMIN_VERIFICATION_PHONE)
+    sms_result = await SMSService.send_otp_for_request(db, ADMIN_VERIFICATION_PHONE)
     if sms_result["status"] == "sent":
         channels.append("sms")
     if not channels:
@@ -805,7 +808,7 @@ def provision_admin_or_staff(
         username=payload.username.strip(),
         email=payload.email.lower(),
         mobile_number=normalized_mobile,
-        password_hash=hash_password(payload.password),
+        password_hash=hash_password(payload.password, db),
         full_name=payload.full_name.strip(),
         role_id=role.id,
         is_active=True,
@@ -873,7 +876,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         username=payload.username.strip(),
         email=payload.email.lower(),
         mobile_number=normalized_mobile,
-        password_hash=hash_password(payload.password),
+        password_hash=hash_password(payload.password, db),
         full_name=payload.full_name.strip(),
         role_id=role.id,
         is_active=True,

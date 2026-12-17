@@ -51,7 +51,7 @@ Use `.env.example` as a safe local-development template. It contains no producti
 
 1. Create a Python virtual environment.
 2. Install dependencies:
-   `pip install -r requirements.txt`
+   `pip install -r backend/requirements.txt`
 3. Copy `.env.example` to `.env`. The development example uses a local SQLite database; development startup creates missing tables without dropping existing data or adding sample data.
 4. Start the backend from the project root:
    `py -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000`

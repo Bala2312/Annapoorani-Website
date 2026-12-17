@@ -4,11 +4,12 @@ from datetime import datetime, timedelta, timezone
 from urllib import request as urllib_request
 from urllib.parse import urlencode
 
-import bcrypt
 from sqlalchemy.orm import Session
 
 from app.core import config as config_module
+from app.core.passwords import hash_secret, verify_secret
 from app.models.user import OTPChallenge
+from app.core.config import CLOUDFLARE_WORKERS
 
 OTP_TTL_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
@@ -21,6 +22,50 @@ def normalize_mobile_number(value: str) -> str:
 
 
 class SMSService:
+    @staticmethod
+    async def send_message_async(mobile_number: str, body: str, worker_env=None) -> None:
+        if not CLOUDFLARE_WORKERS:
+            SMSService.send_message(mobile_number, body)
+            return
+        mobile = normalize_mobile_number(mobile_number)
+        if len(mobile.lstrip("+")) < 8:
+            raise ValueError("A valid mobile number is required.")
+        if config_module.SMS_PROVIDER != "twilio" or not (
+            config_module.TWILIO_ACCOUNT_SID
+            and config_module.TWILIO_AUTH_TOKEN
+            and config_module.TWILIO_PHONE_NUMBER
+        ):
+            raise RuntimeError("Transactional SMS delivery is not configured.")
+        from js import Object, fetch
+        from pyodide.ffi import to_js
+
+        payload = urlencode({
+            "From": config_module.TWILIO_PHONE_NUMBER,
+            "To": mobile,
+            "Body": body[:1500],
+        })
+        auth = base64.b64encode(
+            f"{config_module.TWILIO_ACCOUNT_SID}:{config_module.TWILIO_AUTH_TOKEN}".encode()
+        ).decode()
+        url = (
+            "https://api.twilio.com/2010-04-01/Accounts/"
+            f"{config_module.TWILIO_ACCOUNT_SID}/Messages.json"
+        )
+        options = to_js(
+            {
+                "method": "POST",
+                "headers": {
+                    "Authorization": f"Basic {auth}",
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                "body": payload,
+            },
+            dict_converter=Object.fromEntries,
+        )
+        response = await fetch(url, options)
+        if not response.ok:
+            raise RuntimeError("Unable to deliver transactional SMS.")
+
     @staticmethod
     def send_message(mobile_number: str, body: str) -> None:
         mobile = normalize_mobile_number(mobile_number)
@@ -73,7 +118,7 @@ class SMSService:
         if challenge is None:
             challenge = OTPChallenge(mobile_number=mobile, otp_hash="", expires_at=now)
             db.add(challenge)
-        challenge.otp_hash = bcrypt.hashpw(code.encode(), bcrypt.gensalt()).decode()
+        challenge.otp_hash = hash_secret(code, db)
         challenge.expires_at = now + timedelta(minutes=OTP_TTL_MINUTES)
         challenge.sent_at = now
         challenge.attempts = 0
@@ -102,6 +147,48 @@ class SMSService:
         return {"status": "config_required", "message": "SMS OTP provider is not configured."}
 
     @staticmethod
+    async def send_otp_async(db: Session, mobile_number: str) -> dict:
+        mobile = normalize_mobile_number(mobile_number)
+        if len(mobile.lstrip("+")) < 8:
+            return {"status": "invalid", "message": "A valid mobile number is required."}
+        now = datetime.now(timezone.utc)
+        challenge = db.query(OTPChallenge).filter(OTPChallenge.mobile_number == mobile).first()
+        if challenge and challenge.sent_at:
+            sent_at = challenge.sent_at
+            if sent_at.tzinfo is None:
+                sent_at = sent_at.replace(tzinfo=timezone.utc)
+            if (now - sent_at).total_seconds() < OTP_RESEND_COOLDOWN_SECONDS:
+                return {"status": "cooldown", "message": "Please wait before requesting another OTP."}
+        code = SMSService.generate_otp()
+        if challenge is None:
+            challenge = OTPChallenge(mobile_number=mobile, otp_hash="", expires_at=now)
+            db.add(challenge)
+        challenge.otp_hash = hash_secret(code, db)
+        challenge.expires_at = now + timedelta(minutes=OTP_TTL_MINUTES)
+        challenge.sent_at = now
+        challenge.attempts = 0
+        challenge.consumed_at = None
+        db.flush()
+        if config_module.SMS_PROVIDER == "twilio":
+            await SMSService.send_message_async(
+                mobile,
+                f"Your Annapoorani OTP is {code}. Valid for 10 minutes.",
+            )
+            db.commit()
+            return {"status": "sent", "provider": "twilio", "message": "OTP sent."}
+        return {"status": "config_required", "message": "SMS OTP provider is not configured."}
+
+    @staticmethod
+    async def send_otp_for_request(db: Session, mobile_number: str) -> dict:
+        if CLOUDFLARE_WORKERS:
+            try:
+                return await SMSService.send_otp_async(db, mobile_number)
+            except Exception:
+                db.rollback()
+                return {"status": "delivery_failed", "message": "Unable to deliver OTP. Please try again."}
+        return SMSService.send_otp(db, mobile_number)
+
+    @staticmethod
     def verify_otp(db: Session, mobile_number: str, otp: str) -> bool:
         mobile = normalize_mobile_number(mobile_number)
         challenge = db.query(OTPChallenge).filter(OTPChallenge.mobile_number == mobile).first()
@@ -118,7 +205,7 @@ class SMSService:
         if consumed_at or (expires_at and expires_at < now) or challenge.attempts >= OTP_MAX_ATTEMPTS:
             return False
         challenge.attempts += 1
-        if not bcrypt.checkpw(otp.strip().encode(), challenge.otp_hash.encode()):
+        if not verify_secret(otp.strip(), challenge.otp_hash, db):
             db.commit()
             return False
         challenge.consumed_at = now

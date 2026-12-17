@@ -2,11 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.config import CLOUDFLARE_WORKERS
 from app.core.security import require_permission
 from app.db.session import get_db
 from app.models.inventory import MarketPrice
 from app.services.ai_learning_service import AIService
-from app.ml.training import train_correction_champion
 
 router = APIRouter()
 
@@ -84,4 +84,11 @@ def ai_forecast(db: Session = Depends(get_db), ingredient_id: int | None = Query
 @router.post("/train")
 def train_models(db: Session = Depends(get_db), _: object = Depends(require_permission("ai"))):
     """Authorized, explicit training action; it never fabricates observations."""
+    if CLOUDFLARE_WORKERS:
+        raise HTTPException(
+            status_code=501,
+            detail="Model training is unavailable on Cloudflare Workers Free. Forecasting continues with the deterministic baseline and recorded history.",
+        )
+    from app.ml.training import train_correction_champion
+
     return train_correction_champion(db)

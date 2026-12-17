@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
@@ -39,19 +39,20 @@ def _can_manage_tickets(user: User) -> bool:
     return bool(user.role and role_has_permission(user.role.name, "tickets"))
 
 
-def _email_ticket_update(ticket: SupportTicket, subject: str, message: str) -> str:
+async def _email_ticket_update(ticket: SupportTicket, subject: str, message: str, worker_env=None) -> str:
     email = ticket.user.email if ticket.user else None
     if APP_ENV == "test":
         return "test_suppressed"
     if not email:
         return "no_recipient"
-    if not EmailService.is_configured():
+    if not EmailService.is_configured_for_request(worker_env):
         return "not_configured"
     try:
-        EmailService.send_email(
+        await EmailService.send_email_async(
             recipient=email,
             subject=subject,
             body=message,
+            worker_env=worker_env,
         )
         return "sent"
     except Exception as exc:
@@ -62,10 +63,10 @@ def _email_ticket_update(ticket: SupportTicket, subject: str, message: str) -> s
         return "failed"
 
 
-def _email_new_ticket_admins(db: Session, ticket: SupportTicket) -> str:
+async def _email_new_ticket_admins(db: Session, ticket: SupportTicket, worker_env=None) -> str:
     if APP_ENV == "test":
         return "test_suppressed"
-    if not EmailService.is_configured():
+    if not EmailService.is_configured_for_request(worker_env):
         return "not_configured"
     admins = db.query(User).filter(User.is_active.is_(True)).all()
     recipients = [
@@ -89,10 +90,11 @@ def _email_new_ticket_admins(db: Session, ticket: SupportTicket) -> str:
     sent = 0
     for recipient in recipients:
         try:
-            EmailService.send_email(
+            await EmailService.send_email_async(
                 recipient=recipient,
                 subject=f"New support ticket #{ticket.id}: {ticket.subject}",
                 body=body,
+                worker_env=worker_env,
             )
             sent += 1
         except Exception as exc:
@@ -227,6 +229,7 @@ def _load_ticket(db: Session, ticket_id: int) -> SupportTicket | None:
 
 @router.post("/tickets")
 async def create_ticket(
+    request: Request,
     subject: str = Form(..., min_length=4, max_length=160),
     category: Literal["order", "payment", "delivery", "product", "general"] = Form("general"),
     message: str = Form(..., min_length=5, max_length=5000),
@@ -276,7 +279,7 @@ async def create_ticket(
     db.commit()
     db.refresh(ticket)
     detail = _load_ticket(db, ticket.id)
-    admin_email_status = _email_new_ticket_admins(db, detail)
+    admin_email_status = await _email_new_ticket_admins(db, detail, request.scope.get("env"))
     return {
         "ticket": _ticket_detail(detail),
         "admin_notified": notified_admins,
@@ -348,6 +351,7 @@ def ticket_detail(
 @router.post("/tickets/{ticket_id}/messages")
 async def reply_ticket(
     ticket_id: int,
+    request: Request,
     message: str = Form(..., min_length=1, max_length=5000),
     files: list[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
@@ -376,17 +380,19 @@ async def reply_ticket(
         )
     db.commit()
     ticket = _load_ticket(db, ticket.id)
-    delivery = _email_ticket_update(
+    delivery = await _email_ticket_update(
         ticket,
         f"Reply on support ticket #{ticket.id}",
         f"Our support team replied to ticket #{ticket.id} ({ticket.subject}). Sign in to your account to view and reply.",
+        request.scope.get("env"),
     ) if _can_manage_tickets(current_user) else "not_applicable"
     return {"ticket": _ticket_detail(ticket), "email_delivery": delivery}
 
 
 @router.post("/tickets/{ticket_id}/resolve")
-def resolve_ticket(
+async def resolve_ticket(
     ticket_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("tickets")),
 ):
@@ -412,10 +418,11 @@ def resolve_ticket(
     )
     db.commit()
     ticket = _load_ticket(db, ticket.id)
-    delivery = _email_ticket_update(
+    delivery = await _email_ticket_update(
         ticket,
         f"Feedback requested for ticket #{ticket.id}",
         f"Ticket #{ticket.id} ({ticket.subject}) is marked resolved. Sign in to Support to rate the help and close your ticket.",
+        request.scope.get("env"),
     )
     return {"ticket": _ticket_detail(ticket), "email_delivery": delivery}
 
