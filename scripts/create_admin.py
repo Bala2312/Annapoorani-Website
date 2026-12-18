@@ -41,12 +41,20 @@ def main() -> int:
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         print("That email address does not look right.")
         return 1
-    password = getpass.getpass("Password (min 12 characters, not shown): ")
-    if len(password) < 12 or password.lower() in {"admin123", "password1234", username.lower()}:
-        print("Choose a stronger password: at least 12 characters and not a common one.")
-        return 1
-    if getpass.getpass("Repeat password: ") != password:
-        print("Passwords do not match.")
+    for _ in range(3):
+        password = getpass.getpass("Password (at least 12 characters; typing is hidden): ")
+        if len(password) < 12:
+            print(f"That was {len(password)} characters. Use at least 12, e.g. a short phrase like Idli-Sambar-2026!")
+            continue
+        if password.lower() in {"admin123", "password1234", "adminadmin12"} or password.lower() == username.lower():
+            print("That password is too easy to guess. Try another.")
+            continue
+        if getpass.getpass("Repeat password: ") != password:
+            print("Passwords do not match. Try again.")
+            continue
+        break
+    else:
+        print("No account created. Run the script again when ready.")
         return 1
 
     engine = create_engine(url)
