@@ -9,6 +9,7 @@ from app.models.notification import Notification
 from app.models.contact import ContactEnquiry
 from app.models.business_config import BusinessSetting
 from app.models.policy import PolicyDocument
+from app.models.stored_file import StoredFile
 from app.models.order import Order, OrderItem
 from app.models.order_notification import OrderNotificationOutbox
 from app.models.production import ProductionBatch
@@ -59,4 +60,5 @@ __all__ = [
     "ContactEnquiry",
     "BusinessSetting",
     "PolicyDocument",
+    "StoredFile",
 ]

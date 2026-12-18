@@ -14,9 +14,9 @@ from sqlalchemy import func
 from app.models.dish import Dish, DishComponent
 from app.models.ingredient import Ingredient
 from app.models.recipe import RecipeSOP
+from app.models.stored_file import StoredFile
 from app.services.sop_service import SOPService
-from app.services.worker_storage import get_worker_object, put_worker_object
-from app.core.config import CLOUDFLARE_WORKERS
+from app.services.worker_storage import get_worker_object, put_worker_object, uses_object_storage
 
 router = APIRouter()
 
@@ -99,9 +99,14 @@ async def upload_dish_image(
         raise HTTPException(status_code=422, detail="The file content does not match a JPG, PNG, or WebP image.")
 
     filename = f"dish-{dish.id}-{uuid4().hex}{extension}"
-    if CLOUDFLARE_WORKERS:
-        await put_worker_object(request, f"dishes/{filename}", contents, content_type)
+    if uses_object_storage():
+        old_url = dish.image_url or ""
+        await put_worker_object(request, f"dishes/{filename}", contents, content_type, db=db)
         dish.image_url = f"/api/sop/images/{filename}"
+        if old_url.startswith("/api/sop/images/dish-"):
+            stale = db.get(StoredFile, f"dishes/{old_url.rsplit('/', 1)[-1]}")
+            if stale is not None:
+                db.delete(stale)
     else:
         upload_dir = Path(__file__).resolve().parents[3] / "frontend" / "assets" / "images" / "dishes"
         upload_dir.mkdir(parents=True, exist_ok=True)
@@ -118,14 +123,21 @@ async def upload_dish_image(
 
 
 @router.get("/images/{image_name}", include_in_schema=False)
-async def get_dish_image(image_name: str, request: Request):
+async def get_dish_image(image_name: str, request: Request, db: Session = Depends(get_db)):
     if not re.fullmatch(r"dish-\d+-[a-f0-9]{32}\.(?:jpg|png|webp)", image_name):
         raise HTTPException(status_code=404, detail="Image not found.")
-    stored = await get_worker_object(request, f"dishes/{image_name}")
+    stored = await get_worker_object(request, f"dishes/{image_name}", db=db)
     if stored is None:
         raise HTTPException(status_code=404, detail="Image not found.")
     contents, content_type = stored
-    return Response(content=contents, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"})
+    if content_type not in ALLOWED_DISH_IMAGE_TYPES:
+        raise HTTPException(status_code=404, detail="Image not found.")
+    # Every upload gets a new random name, so the bytes behind a name never change.
+    return Response(
+        content=contents,
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/dishes")

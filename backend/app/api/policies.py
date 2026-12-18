@@ -9,12 +9,11 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.config import CLOUDFLARE_WORKERS
 from app.core.security import get_current_user, require_permission
 from app.db.session import get_db
 from app.models.policy import PolicyDocument
 from app.models.user import User
-from app.services.worker_storage import get_worker_object, put_worker_object
+from app.services.worker_storage import get_worker_object, put_worker_object, uses_object_storage
 
 router = APIRouter()
 ALLOWED_POLICY_TYPES = {"application/pdf": ".pdf"}
@@ -174,7 +173,7 @@ async def team_policy_pdf(
     ).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Policy document not found.")
-    return await _read_worker_policy(request, file_name)
+    return await _read_worker_policy(request, file_name, db)
 
 
 @router.post("/{slug}/pdf")
@@ -197,8 +196,11 @@ async def upload_policy_pdf(
         raise HTTPException(status_code=422, detail="The policy PDF must be 10 MB or smaller.")
 
     file_name = f"{uuid4().hex}.pdf"
-    if CLOUDFLARE_WORKERS:
-        await put_worker_object(request, f"policies/{file_name}", contents, "application/pdf")
+    if not contents.startswith(b"%PDF-"):
+        raise HTTPException(status_code=422, detail="The file content is not a PDF document.")
+
+    if uses_object_storage():
+        await put_worker_object(request, f"policies/{file_name}", contents, "application/pdf", db=db)
         file_path = f"r2://policies/{file_name}"
     else:
         policy_dir = Path(__file__).resolve().parents[3] / "frontend" / "assets" / "policies"
@@ -239,7 +241,7 @@ async def public_policy_pdf(
     ).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Policy document not found.")
-    return await _read_worker_policy(request, file_name)
+    return await _read_worker_policy(request, file_name, db)
 
 
 @router.get("/admin/files/{file_name}", include_in_schema=False)
@@ -256,11 +258,11 @@ async def admin_policy_pdf(
     ).first()
     if exists is None:
         raise HTTPException(status_code=404, detail="Policy document not found.")
-    return await _read_worker_policy(request, file_name)
+    return await _read_worker_policy(request, file_name, db)
 
 
-async def _read_worker_policy(request: Request, file_name: str) -> Response:
-    stored = await get_worker_object(request, f"policies/{file_name}")
+async def _read_worker_policy(request: Request, file_name: str, db: Session) -> Response:
+    stored = await get_worker_object(request, f"policies/{file_name}", db=db)
     if stored is None:
         raise HTTPException(status_code=404, detail="Policy document not found.")
     contents, _ = stored

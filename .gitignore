@@ -43,3 +43,4 @@ uv.lock
 
 # Backups of files replaced by the UI refresh
 .claude-ui-backup/
+.env.backup*

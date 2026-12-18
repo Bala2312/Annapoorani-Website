@@ -18,12 +18,6 @@
       "localConnectionString": "postgres://preview:preview@127.0.0.1:5432/annapoorani_preview"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "UPLOADS",
-      "bucket_name": "replace-with-preview-uploads"
-    }
-  ],
   "send_email": [
     {
       "name": "EMAIL"
@@ -36,6 +30,7 @@
     "APP_ENV": "staging",
     "DEPLOYMENT_ENV": "staging",
     "RATE_LIMIT_BACKEND": "postgres",
+    "UPLOAD_STORAGE": "database",
     "PUBLIC_ORDERING_ENABLED": "false",
     "ORDER_CONFIRMATION_MODE": "unconfigured",
     "PAYMENT_MODE": "unconfigured",

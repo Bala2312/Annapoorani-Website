@@ -272,6 +272,20 @@ if ORDER_CONFIRMATION_MODE not in {"unconfigured", "manual", "automatic"}:
 if PAYMENT_MODE not in {"unconfigured", "manual", "online"}:
     raise RuntimeError("PAYMENT_MODE must be unconfigured, manual, or online.")
 
+# Where admin uploads (dish photos, policy PDFs) are kept:
+#   local    - files under frontend/assets (local development only)
+#   database - bytes in the stored_files table (default on Cloudflare; no R2 needed)
+#   r2       - a Cloudflare R2 bucket bound as UPLOADS
+UPLOAD_STORAGE = os.getenv(
+    "UPLOAD_STORAGE", "database" if CLOUDFLARE_WORKERS else "local"
+).strip().lower()
+if UPLOAD_STORAGE not in {"local", "database", "r2"}:
+    raise RuntimeError("UPLOAD_STORAGE must be local, database, or r2.")
+if UPLOAD_STORAGE == "r2" and not CLOUDFLARE_WORKERS:
+    raise RuntimeError("UPLOAD_STORAGE=r2 is only available on Cloudflare Workers.")
+if UPLOAD_STORAGE == "local" and CLOUDFLARE_WORKERS:
+    raise RuntimeError("Cloudflare Workers cannot write local files; use UPLOAD_STORAGE=database or r2.")
+
 def validate_runtime_configuration() -> None:
     """Fail closed for deployable environments; development remains explicit."""
     if APP_ENV in {"production", "staging"}:

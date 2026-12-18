@@ -139,3 +139,15 @@ See [LAUNCH_READINESS.md](./LAUNCH_READINESS.md) for the full current checklist.
 ## Redis
 
 Production must use a TLS `rediss://` URL. A Redis outage fails rate-limited authentication and public-order requests closed and makes readiness unavailable.
+
+## Uploads without R2 and the first admin (Dec 2026)
+
+- Admin uploads (dish photos, policy PDFs) are stored in the database table
+  `stored_files` when `UPLOAD_STORAGE=database`, which is the default on
+  Cloudflare Workers and is set in `wrangler.jsonc`. No R2 bucket is needed.
+  Set `UPLOAD_STORAGE=r2` and add an `UPLOADS` R2 binding to switch to R2 later.
+  Local development keeps writing files under `frontend/assets` (`local`).
+- Run migration `20261218_0010` (creates `stored_files`) before deploying.
+- Production never creates a default admin. Create the first one with
+  `.venv\Scripts\python.exe scripts\create_admin.py` (reads `DATABASE_URL`
+  from `.env`; use `--env-file .env.local-dev` for the Neon dev branch).
