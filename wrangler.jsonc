@@ -1,9 +1,13 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "annapoorani-preview",
+  "name": "annapoorani",
   "main": "backend/cloudflare_worker.py",
   "compatibility_date": "2026-12-13",
   "compatibility_flags": ["python_workers"],
+  // Do not upload local .txt files (e.g. cookies.txt, requirements.txt) with the Worker code.
+  "rules": [
+    { "type": "Text", "globs": ["**/*.sql"], "fallthrough": false }
+  ],
   "workers_dev": true,
   "preview_urls": true,
   "assets": {
@@ -14,7 +18,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_CONFIG_ID",
+      "id": "8dfeb3da7c73442b8ff9c2f7a382eace",
       "localConnectionString": "postgres://preview:preview@127.0.0.1:5432/annapoorani_preview"
     }
   ],
@@ -27,17 +31,17 @@
     "crons": ["0 * * * *"]
   },
   "vars": {
-    "APP_ENV": "staging",
-    "DEPLOYMENT_ENV": "staging",
+    "APP_ENV": "production",
+    "DEPLOYMENT_ENV": "production",
     "RATE_LIMIT_BACKEND": "postgres",
     "UPLOAD_STORAGE": "database",
-    "PUBLIC_ORDERING_ENABLED": "false",
-    "ORDER_CONFIRMATION_MODE": "unconfigured",
-    "PAYMENT_MODE": "unconfigured",
-    "CORS_ALLOW_ORIGINS": "https://REPLACE_WITH_WORKERS_DEV_ORIGIN",
-    "CSP_CONNECT_SRC": "https://REPLACE_WITH_WORKERS_DEV_ORIGIN",
-    "PUBLIC_APP_URL": "https://REPLACE_WITH_WORKERS_DEV_ORIGIN",
-    "EMAIL_FROM": "REPLACE_WITH_VERIFIED_SENDER",
+    "PUBLIC_ORDERING_ENABLED": "true",
+    "ORDER_CONFIRMATION_MODE": "manual",
+    "PAYMENT_MODE": "manual",
+    "CORS_ALLOW_ORIGINS": "https://annapoorani.bala-apps.workers.dev",
+    "CSP_CONNECT_SRC": "https://annapoorani.bala-apps.workers.dev",
+    "PUBLIC_APP_URL": "https://annapoorani.bala-apps.workers.dev",
+    "EMAIL_FROM": "",
     "SMS_PROVIDER": ""
   },
   "secrets": {

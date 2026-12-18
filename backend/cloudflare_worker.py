@@ -4,6 +4,20 @@ from urllib.parse import urlsplit
 from workers import WorkerEntrypoint
 from workers import asgi
 
+# Import the heavy libraries at module level so they are captured in the
+# Worker's deploy-time memory snapshot instead of costing CPU on a request.
+# (App modules still load on the first request because they read env vars.)
+import fastapi  # noqa: E402,F401
+import fastapi.routing  # noqa: E402,F401
+import pydantic  # noqa: E402,F401
+import sqlalchemy  # noqa: E402,F401
+import sqlalchemy.orm  # noqa: E402,F401
+import sqlalchemy.dialects.postgresql  # noqa: E402,F401
+import starlette.middleware  # noqa: E402,F401
+import jwt  # noqa: E402,F401
+import alembic.script  # noqa: E402,F401
+import alembic.runtime.migration  # noqa: E402,F401
+
 
 _ENVIRONMENT_BINDINGS = (
     "APP_NAME",
@@ -124,7 +138,8 @@ async def _fetch_static_asset(env, request):
     from js import Headers, Object, Response
     from pyodide.ffi import to_js
 
-    asset = await env.ASSETS.fetch(request)
+    # The SDK wraps the incoming request; ASSETS.fetch needs the underlying JS Request.
+    asset = await env.ASSETS.fetch(getattr(request, "js_object", request))
     headers = Headers.new(asset.headers)
     for name, value in _static_security_headers().items():
         headers.set(name, value)
