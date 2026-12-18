@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "annapoorani",
+  "name": "annapoorani-api",
   "main": "backend/cloudflare_worker.py",
   "compatibility_date": "2026-12-13",
   "compatibility_flags": ["python_workers"],
@@ -8,13 +8,8 @@
   "rules": [
     { "type": "Text", "globs": ["**/*.sql"], "fallthrough": false }
   ],
-  "workers_dev": true,
-  "preview_urls": true,
-  "assets": {
-    "directory": "./frontend/",
-    "binding": "ASSETS",
-    "run_worker_first": true
-  },
+  "workers_dev": false,
+  "preview_urls": false,
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
@@ -30,20 +25,8 @@
   "triggers": {
     "crons": ["0 * * * *"]
   },
-  "vars": {
-    "APP_ENV": "production",
-    "DEPLOYMENT_ENV": "production",
-    "RATE_LIMIT_BACKEND": "postgres",
-    "UPLOAD_STORAGE": "database",
-    "PUBLIC_ORDERING_ENABLED": "true",
-    "ORDER_CONFIRMATION_MODE": "manual",
-    "PAYMENT_MODE": "manual",
-    "CORS_ALLOW_ORIGINS": "https://annapoorani.bala-apps.workers.dev",
-    "CSP_CONNECT_SRC": "https://annapoorani.bala-apps.workers.dev",
-    "PUBLIC_APP_URL": "https://annapoorani.bala-apps.workers.dev",
-    "EMAIL_FROM": "",
-    "SMS_PROVIDER": ""
-  },
+  // Non-secret settings live in backend/worker_settings.py (baked into the
+  // deploy-time snapshot). The public site is the edge/ Worker.
   "secrets": {
     "required": ["SECRET_KEY", "MFA_ENCRYPTION_KEY"]
   }

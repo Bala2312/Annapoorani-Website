@@ -8,6 +8,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy.engine import make_url
 
 CLOUDFLARE_WORKERS = os.getenv("CLOUDFLARE_WORKERS", "").strip().lower() == "true"
+# On Cloudflare the app is imported at deploy time to build the Worker's memory
+# snapshot, before secrets exist. Secret checks then run on the first request
+# (see backend/cloudflare_worker.py), after the secrets are injected.
+WORKER_SNAPSHOT = CLOUDFLARE_WORKERS and os.getenv("WORKER_SNAPSHOT", "") == "1"
 if not CLOUDFLARE_WORKERS:
     from dotenv import load_dotenv
 
@@ -92,7 +96,7 @@ if APP_ENV in {"staging", "production"} and (
     _public_app.scheme != "https" or PUBLIC_APP_URL not in CORS_ALLOW_ORIGINS
 ):
     raise RuntimeError("Deployable PUBLIC_APP_URL must be HTTPS and included in CORS_ALLOW_ORIGINS.")
-if APP_ENV in {"staging", "production"} and (
+if APP_ENV in {"staging", "production"} and not WORKER_SNAPSHOT and (
     len(MFA_ENCRYPTION_KEY) < 32 or MFA_ENCRYPTION_KEY == SECRET_KEY
 ):
     raise RuntimeError("MFA_ENCRYPTION_KEY must be a separate private value of at least 32 characters.")
@@ -293,6 +297,8 @@ def validate_runtime_configuration() -> None:
             raise RuntimeError("A staging or production build cannot run with DEPLOYMENT_ENV=test.")
         if not SECRET_KEY or SECRET_KEY == "change-me-in-production" or len(SECRET_KEY) < 32:
             raise RuntimeError("SECRET_KEY must be a unique value of at least 32 characters outside development.")
+        if len(MFA_ENCRYPTION_KEY) < 32 or MFA_ENCRYPTION_KEY == SECRET_KEY:
+            raise RuntimeError("MFA_ENCRYPTION_KEY must be a separate private value of at least 32 characters.")
         if not CLOUDFLARE_WORKERS and (
             not DATABASE_URL or make_url(DATABASE_URL).get_backend_name() != "postgresql"
         ):
@@ -322,5 +328,5 @@ def validate_runtime_configuration() -> None:
             raise RuntimeError("Deployable environments require a TLS-protected rediss:// URL for Redis.")
 
 
-if APP_ENV in {"production", "staging"}:
+if APP_ENV in {"production", "staging"} and not WORKER_SNAPSHOT:
     validate_runtime_configuration()
