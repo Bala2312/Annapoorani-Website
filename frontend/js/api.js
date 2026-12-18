@@ -57,6 +57,18 @@ async function logoutCurrentUser() {
   window.location.href = '/pages/login.html';
 }
 
+// Cloudflare serves pages at clean URLs (/pages/login for /pages/login.html),
+// so compare page paths with the .html put back.
+function currentPagePath() {
+  const path = window.location.pathname;
+  if (path === '/' || path.endsWith('/') || /\.[a-z0-9]+$/i.test(path)) return path;
+  return `${path}.html`;
+}
+
+function isLoginPage() {
+  return currentPagePath().endsWith('/pages/login.html');
+}
+
 function setRedirectAfterLogin(path) {
   if (!path) return;
   localStorage.setItem('redirect_after_login', path);
@@ -161,7 +173,10 @@ function sanitizeUserError(error, fallback = 'Unable to complete this request. P
   if (!raw) return fallback;
 
   const lower = raw.toLowerCase();
-  if (status === 401 || lower.includes('401') || lower.includes('unauthorized') || lower.includes('invalid username or password')) {
+  if (lower.includes('invalid username or password')) {
+    return 'Invalid username or password.';
+  }
+  if (status === 401 || lower.includes('401') || lower.includes('unauthorized')) {
     return 'Your session has expired. Please sign in again.';
   }
   if (status === 403 || lower.includes('403') || lower.includes('permission')) {
@@ -228,7 +243,7 @@ async function apiRequest(path, options = {}) {
       : `Request failed with status ${response.status}`;
     const message = sanitizeUserError(new Error(detail), 'Unable to complete the request. Please try again.', response.status);
 
-    if (response.status === 401 && !window.location.pathname.endsWith('/pages/login.html')) {
+    if (response.status === 401 && !isLoginPage()) {
       clearAuthToken();
       setRedirectAfterLogin(window.location.pathname + window.location.search);
       window.location.href = '/pages/login.html';
@@ -295,9 +310,8 @@ function wireNotificationBell() {
 
 document.addEventListener('DOMContentLoaded', () => {
   localStorage.removeItem('ck_token');
-  const path = window.location.pathname;
-  const isLoginPage = path.endsWith('/pages/login.html');
-  const isProtectedPage = path.startsWith('/pages/') && !isLoginPage;
+  const path = currentPagePath();
+  const isProtectedPage = path.startsWith('/pages/') && !isLoginPage();
 
   if (isProtectedPage) {
     apiRequest('/auth/session')
@@ -312,5 +326,5 @@ document.addEventListener('DOMContentLoaded', () => {
   wireNotificationBell();
 });
 
-window.api = { apiRequest, getAuthToken, setAuthToken, clearAuthToken, logoutCurrentUser, setRedirectAfterLogin, getRedirectAfterLogin, livePoll };
+window.api = { currentPagePath, apiRequest, getAuthToken, setAuthToken, clearAuthToken, logoutCurrentUser, setRedirectAfterLogin, getRedirectAfterLogin, livePoll };
 window.ui = { showToast, sanitizeUserError, escapeHtml };

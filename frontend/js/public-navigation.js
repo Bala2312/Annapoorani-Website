@@ -123,7 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   updatePublicCartCount();
 
-  const path = window.location.pathname;
+  const path = window.api && window.api.currentPagePath ? window.api.currentPagePath() : window.location.pathname;
   nav.querySelectorAll('a').forEach((link) => {
     const href = link.getAttribute('href');
     const isCurrent = href === path || (path === '/index.html' && href === '/');
