@@ -77,6 +77,12 @@ function saveCart() {
 }
 
 function addToCart(dishId, dishName, quantity = 1) {
+  if (window.annCart) {
+    window.annCart.add(dishId, dishName, quantity);
+    cart = window.annCart.items();
+    if (window.ui && window.ui.showToast) window.ui.showToast(`${dishName} added to cart`, 'success');
+    return;
+  }
   const existingItem = cart.find(item => Number(item.dishId) === Number(dishId));
   if (existingItem) {
     existingItem.quantity += quantity;
@@ -235,6 +241,10 @@ function setupCartIndicator() {
 }
 
 function showCartModal() {
+  if (window.annCart) {
+    window.annCart.openDrawer();
+    return;
+  }
   if (!cart.length) {
     if (window.ui) window.ui.showToast('Your cart is empty.', 'info');
     return;

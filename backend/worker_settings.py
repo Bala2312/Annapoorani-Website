@@ -23,8 +23,9 @@ WORKER_VARS = {
     "CORS_ALLOW_ORIGINS": SITE_ORIGIN,
     "CSP_CONNECT_SRC": SITE_ORIGIN,
     "PUBLIC_APP_URL": SITE_ORIGIN,
-    "EMAIL_FROM": "",
+    "EMAIL_FROM": "anulavanya2026@gmail.com",
     "SMS_PROVIDER": "",
+    "ADMIN_MFA_REQUIRED": "false",
 }
 
 SECRET_NAMES = (

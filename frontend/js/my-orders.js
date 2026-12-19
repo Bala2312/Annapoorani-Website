@@ -25,32 +25,33 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     }
     lastStatuses = statuses;
-    root.innerHTML = orders.length ? `
-      <div class="table-responsive"><table class="table mb-0">
-        <thead><tr><th>Order</th><th>Items</th><th>Status</th><th>Payment</th><th>Refund</th><th>Action</th></tr></thead>
-        <tbody>${orders.map((order) => `
-          <tr>
-            <td>#${order.id}<br><small class="text-muted">${order.placed_at ? new Date(order.placed_at).toLocaleString() : ''}</small></td>
-            <td>${order.items.map((item) => `${item.quantity} × ${window.ui.escapeHtml(item.dish_name)}`).join('<br>')}</td>
-          <td>${window.ui.escapeHtml(order.confirmation_status)} / ${window.ui.escapeHtml(order.status)}${order.status_updated_at ? `<br><small class="text-muted">Updated ${new Date(order.status_updated_at).toLocaleString()}</small>` : ''}</td>
-          <td>${window.ui.escapeHtml(order.payment_status)}${order.payment_status !== 'paid' ? '<br><small class="text-warning">Payment pending</small>' : ''}</td>
-            <td>${window.ui.escapeHtml(order.refund_status)}</td>
-            <td>
-            <a class="btn btn-sm btn-outline-primary mb-1" href="/api/orders/mine/${encodeURIComponent(order.id)}/invoice" target="_blank" rel="noopener">Receipt</a>
-              ${['placed','confirmed'].includes(order.status)
-                ? `<button type="button" class="btn btn-sm btn-outline-danger mb-1" data-cancel-order="${order.id}">Cancel</button>`
-                : ''}
-              ${order.payment_status === 'paid' && !['approved','processed','rejected'].includes(order.refund_status)
-                ? `<button type="button" class="btn btn-sm btn-outline-warning" data-refund-order="${order.id}">Apply for refund</button>`
-                : ''}
-              ${!['placed','confirmed'].includes(order.status) && !(order.payment_status === 'paid' && !['approved','processed','rejected'].includes(order.refund_status))
-                ? 'No action available'
-                : ''}
-            </td>
-          </tr>
-        `).join('')}</tbody>
-      </table></div>
-    ` : '<p class="text-muted mb-0">No orders have been placed.</p>';
+    const esc = window.ui.escapeHtml;
+    const money = (value) => (value == null ? '—' : `₹${Number(value).toFixed(2)}`);
+    const live = (order) => !['delivered', 'fulfilled', 'cancelled'].includes(order.status);
+    root.innerHTML = orders.length ? `<div class="ao-orders">${orders.map((order) => {
+      const canCancel = ['placed', 'confirmed'].includes(order.status);
+      const canRefund = order.payment_status === 'paid' && !['approved', 'processed', 'rejected'].includes(order.refund_status);
+      const tracker = window.orderTracker ? window.orderTracker.trackerHtml(order) : '';
+      return `<article class="ao-order-row">
+        ${live(order) ? tracker : ''}
+        <header>
+          <strong>Order #${Number(order.id)}</strong>
+          <span class="ao-status-chip">${esc(String(order.status).replace(/_/g, ' '))}</span>
+          <small class="text-muted">${order.placed_at ? new Date(order.placed_at).toLocaleString() : ''}</small>
+        </header>
+        <div class="ao-order-items">${order.items.map((item) => `${Number(item.quantity)} × ${esc(item.dish_name)}`).join(' · ')}</div>
+        <div class="d-flex flex-wrap gap-3 small">
+          <span>Total: <b>${money(order.total_amount)}</b></span>
+          <span>Payment: ${esc(order.payment_status)}</span>
+          ${order.refund_status && order.refund_status !== 'none' ? `<span>Refund: ${esc(order.refund_status)}</span>` : ''}
+        </div>
+        <div class="ao-order-actions">
+          <a class="btn btn-sm btn-outline-primary" href="/api/orders/mine/${encodeURIComponent(order.id)}/invoice" target="_blank" rel="noopener">Receipt</a>
+          ${canCancel ? `<button type="button" class="btn btn-sm btn-outline-danger" data-cancel-order="${order.id}">Cancel</button>` : ''}
+          ${canRefund ? `<button type="button" class="btn btn-sm btn-outline-warning" data-refund-order="${order.id}">Apply for refund</button>` : ''}
+        </div>
+      </article>`;
+    }).join('')}</div>` : '<p class="text-muted mb-0">No orders yet. <a href="/menu.html">Order your first meal</a>.</p>';
     root.querySelectorAll('[data-cancel-order]').forEach((button) => {
       button.addEventListener('click', async () => {
         const reason = window.prompt('Reason for cancellation (optional):') || '';

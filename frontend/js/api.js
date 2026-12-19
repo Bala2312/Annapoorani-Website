@@ -52,9 +52,10 @@ async function logoutCurrentUser() {
   } catch (error) {
     console.error('[API] Server logout failed', error);
   }
+  const target = loginPageFor();
   clearAuthToken();
   localStorage.removeItem('redirect_after_login');
-  window.location.href = '/pages/login.html';
+  window.location.href = target;
 }
 
 // Cloudflare serves pages at clean URLs (/pages/login for /pages/login.html),
@@ -66,7 +67,17 @@ function currentPagePath() {
 }
 
 function isLoginPage() {
-  return currentPagePath().endsWith('/pages/login.html');
+  const path = currentPagePath();
+  return path.endsWith('/pages/login.html') || path === '/signup.html';
+}
+
+// Customers sign in on /signup.html; the kitchen team on /pages/login.html.
+function loginPageFor() {
+  let role = '';
+  try { role = (JSON.parse(localStorage.getItem('ck_user') || '{}') || {}).role || ''; } catch (error) { role = ''; }
+  if (role && role !== 'customer') return '/pages/login.html';
+  if (document.body && document.body.classList.contains('cx')) return '/signup.html';
+  return currentPagePath().startsWith('/pages/') ? '/pages/login.html' : '/signup.html';
 }
 
 function setRedirectAfterLogin(path) {
@@ -244,9 +255,10 @@ async function apiRequest(path, options = {}) {
     const message = sanitizeUserError(new Error(detail), 'Unable to complete the request. Please try again.', response.status);
 
     if (response.status === 401 && !isLoginPage()) {
+      const target = loginPageFor();
       clearAuthToken();
       setRedirectAfterLogin(window.location.pathname + window.location.search);
-      window.location.href = '/pages/login.html';
+      window.location.href = target;
     }
 
     console.error('[API]', path, response.status, detail);
@@ -326,5 +338,5 @@ document.addEventListener('DOMContentLoaded', () => {
   wireNotificationBell();
 });
 
-window.api = { currentPagePath, apiRequest, getAuthToken, setAuthToken, clearAuthToken, logoutCurrentUser, setRedirectAfterLogin, getRedirectAfterLogin, livePoll };
+window.api = { currentPagePath, loginPageFor, apiRequest, getAuthToken, setAuthToken, clearAuthToken, logoutCurrentUser, setRedirectAfterLogin, getRedirectAfterLogin, livePoll };
 window.ui = { showToast, sanitizeUserError, escapeHtml };

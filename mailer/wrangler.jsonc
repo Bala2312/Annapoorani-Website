@@ -1,0 +1,25 @@
+{
+  // Private mail Worker: sends email through Gmail SMTP (smtp.gmail.com:465)
+  // with a Google app password. It has no public URL; only the API Worker
+  // (../wrangler.jsonc, "annapoorani-api") reaches it, via the MAILER binding.
+  //
+  // One-time setup (the app password is never written to a file):
+  //   npx wrangler secret put SMTP_PASSWORD --config mailer/wrangler.jsonc
+  //   npx wrangler deploy --config mailer/wrangler.jsonc
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "annapoorani-mailer",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-13",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "SMTP_HOST": "smtp.gmail.com",
+    "SMTP_PORT": "465",
+    "SMTP_USER": "anulavanya2026@gmail.com",
+    "FROM_NAME": "Sri Annapoorani Veg Delight"
+  },
+  "secrets": {
+    "required": ["SMTP_PASSWORD"]
+  },
+  "observability": { "enabled": true }
+}

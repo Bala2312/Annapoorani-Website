@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign up - Sri Annapoorani Veg Delight</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/style.css" />
+    <link rel="stylesheet" href="/css/customer.css" />
+    <link rel="stylesheet" href="/css/signup.css" />
+    <meta name="theme-color" content="#04301a" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="cx su-body">
+    <div class="su-aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+    <canvas class="su-sparks" aria-hidden="true"></canvas>
+
+    <main class="su-shell">
+      <a class="su-brand" href="/" aria-label="Sri Annapoorani Veg Delight home">
+        <span class="su-logo-ring"><img src="/logo.jpg" alt="" width="92" height="92" /></span>
+        <span class="su-brand-text">
+          <strong>Sri Annapoorani Veg Delight</strong>
+          <small>TASTE OF HOME IN EVERY BITE</small>
+        </span>
+      </a>
+
+      <!-- Step 1-2: verify email, or log in -->
+      <section class="su-card su-tilt" id="authCard" aria-labelledby="authHeading">
+        <div class="su-card-shine" aria-hidden="true"></div>
+        <div class="su-tabs" role="tablist" aria-label="Sign up or log in">
+          <button type="button" role="tab" id="tabSignup" class="su-tab is-active" aria-selected="true" aria-controls="signupPane">Create account</button>
+          <button type="button" role="tab" id="tabLogin" class="su-tab" aria-selected="false" aria-controls="loginPane">Log in</button>
+          <span class="su-tab-glider" aria-hidden="true"></span>
+        </div>
+
+        <div id="signupPane" role="tabpanel" aria-labelledby="tabSignup">
+          <h1 id="authHeading" class="su-title">Hungry? <em>Let's get you in.</em></h1>
+          <p class="su-lead">Verify your email once, set up your delivery profile, and your first meal is minutes away.</p>
+
+          <form id="startForm" class="su-form" novalidate>
+            <label class="su-field">
+              <span>Email address</span>
+              <input id="signupEmail" type="email" autocomplete="email" placeholder="you@gmail.com" required />
+            </label>
+            <label class="su-field su-phone">
+              <span>Mobile number</span>
+              <span class="su-phone-row">
+                <b>+91</b>
+                <input id="signupMobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="10" placeholder="98765 43210" required />
+              </span>
+            </label>
+            <button class="su-btn su-btn-gold" type="submit" id="sendCodeBtn"><span>Send code to my email</span></button>
+          </form>
+
+          <form id="otpForm" class="su-form d-none" novalidate>
+            <p class="su-sent">We emailed a 6-digit code to <strong id="otpEmailShown"></strong>. <button type="button" class="su-link" id="changeEmailBtn">Change</button></p>
+            <div class="su-otp" id="otpBoxes" role="group" aria-label="6-digit verification code">
+              <input inputmode="numeric" maxlength="1" aria-label="Digit 1" autocomplete="one-time-code" />
+              <input inputmode="numeric" maxlength="1" aria-label="Digit 2" />
+              <input inputmode="numeric" maxlength="1" aria-label="Digit 3" />
+              <input inputmode="numeric" maxlength="1" aria-label="Digit 4" />
+              <input inputmode="numeric" maxlength="1" aria-label="Digit 5" />
+              <input inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+            </div>
+            <button class="su-btn su-btn-gold" type="submit" id="verifyBtn"><span>Verify and continue</span></button>
+            <p class="su-resend"><button type="button" class="su-link" id="resendBtn" disabled>Resend code in <b id="resendTimer">60</b>s</button></p>
+          </form>
+        </div>
+
+        <div id="loginPane" role="tabpanel" aria-labelledby="tabLogin" class="d-none">
+          <h1 class="su-title">Welcome <em>back.</em></h1>
+          <p class="su-lead">Log in with your username and password.</p>
+          <form id="loginForm" class="su-form" novalidate>
+            <label class="su-field">
+              <span>Username or email</span>
+              <input id="loginUsername" autocomplete="username" required />
+            </label>
+            <label class="su-field su-pass">
+              <span>Password</span>
+              <input id="loginPassword" type="password" autocomplete="current-password" required />
+              <button type="button" class="su-eye" data-eye="loginPassword" aria-label="Show password"></button>
+            </label>
+            <button class="su-btn su-btn-gold" type="submit" id="loginBtn"><span>Log in</span></button>
+            <p class="su-resend"><a class="su-link" href="/pages/login.html#forgot">Forgot password?</a> · <a class="su-link" href="/pages/login.html">Kitchen team login</a></p>
+          </form>
+        </div>
+
+        <div id="authStatus" class="su-status d-none" role="alert"></div>
+      </section>
+
+      <!-- Step 3: profile builder -->
+      <section class="su-builder d-none" id="builder" aria-labelledby="builderHeading">
+        <div class="su-progress" aria-hidden="true">
+          <div class="su-progress-track"><div class="su-progress-fill" id="progressFill"></div></div>
+          <ol class="su-steps" id="stepDots">
+            <li class="is-active"><i>1</i><span>You</span></li>
+            <li><i>2</i><span>Address</span></li>
+            <li><i>3</i><span>Taste</span></li>
+            <li><i>4</i><span>Account</span></li>
+          </ol>
+        </div>
+        <h2 id="builderHeading" class="visually-hidden">Set up your profile</h2>
+
+        <form id="profileForm" class="su-stage" novalidate>
+          <!-- 1. You -->
+          <fieldset class="su-panel su-tilt is-current" data-step="0">
+            <div class="su-card-shine" aria-hidden="true"></div>
+            <h3 class="su-title">Email verified. <em>Who's eating?</em></h3>
+            <div class="su-verified"><span class="su-tick" aria-hidden="true"></span><span id="verifiedEmail"></span> · <span id="verifiedMobile"></span></div>
+            <label class="su-field">
+              <span>Your full name</span>
+              <input id="fullName" autocomplete="name" maxlength="150" required />
+            </label>
+            <label class="su-field">
+              <span>Alternate phone <small>optional, for delivery calls</small></span>
+              <input id="altPhone" type="tel" inputmode="numeric" maxlength="10" />
+            </label>
+            <div class="su-nav"><span></span><button type="button" class="su-btn su-btn-gold" data-next><span>Next: delivery address</span></button></div>
+          </fieldset>
+
+          <!-- 2. Address -->
+          <fieldset class="su-panel su-tilt" data-step="1">
+            <div class="su-card-shine" aria-hidden="true"></div>
+            <h3 class="su-title">Where should we <em>deliver?</em></h3>
+            <div class="su-chips" role="radiogroup" aria-label="Save address as" id="labelChips">
+              <button type="button" role="radio" aria-checked="true" class="su-chip is-on" data-value="Home"><span aria-hidden="true">🏠</span> Home</button>
+              <button type="button" role="radio" aria-checked="false" class="su-chip" data-value="Work"><span aria-hidden="true">💼</span> Work</button>
+              <button type="button" role="radio" aria-checked="false" class="su-chip" data-value="Other"><span aria-hidden="true">📍</span> Other</button>
+            </div>
+            <div class="su-grid">
+              <label class="su-field"><span>Door / flat no.</span><input id="houseFlat" maxlength="150" placeholder="12B, 2nd floor" required /></label>
+              <label class="su-field"><span>Street</span><input id="street" maxlength="255" placeholder="Gandhi Street" required /></label>
+              <label class="su-field"><span>Area / locality</span><input id="area" maxlength="150" placeholder="T. Nagar" required /></label>
+              <div class="su-field su-select" id="cityPicker">
+                <span id="cityLabel">City</span>
+                <button type="button" class="su-select-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="cityLabel cityValue"><b id="cityValue">Chennai</b><i aria-hidden="true"></i></button>
+                <ul class="su-select-list" role="listbox" aria-labelledby="cityLabel" tabindex="-1"></ul>
+                <input id="cityOther" class="d-none mt-2" maxlength="100" placeholder="Type your city" aria-label="Your city" />
+              </div>
+              <label class="su-field"><span>PIN code</span><input id="pinCode" inputmode="numeric" maxlength="6" placeholder="600017" required /></label>
+              <label class="su-field"><span>Nearby landmark <small>optional</small></span><input id="landmark" maxlength="255" placeholder="Opposite the temple" /></label>
+            </div>
+            <span class="su-mini">Delivery tips for our rider</span>
+            <div class="su-chips su-chips-multi" id="instructionChips" aria-label="Delivery instructions">
+              <button type="button" class="su-chip" aria-pressed="false" data-value="Ring the bell">🔔 Ring the bell</button>
+              <button type="button" class="su-chip" aria-pressed="false" data-value="Call when you arrive">📞 Call on arrival</button>
+              <button type="button" class="su-chip" aria-pressed="false" data-value="Leave at the door">🚪 Leave at door</button>
+              <button type="button" class="su-chip" aria-pressed="false" data-value="Avoid calling, message instead">💬 Message, don't call</button>
+            </div>
+            <div class="su-nav"><button type="button" class="su-btn su-btn-ghost" data-back><span>Back</span></button><button type="button" class="su-btn su-btn-gold" data-next><span>Next: your taste</span></button></div>
+          </fieldset>
+
+          <!-- 3. Taste -->
+          <fieldset class="su-panel su-tilt" data-step="2">
+            <div class="su-card-shine" aria-hidden="true"></div>
+            <h3 class="su-title">How do you like it <em>cooked?</em></h3>
+            <span class="su-mini">Food style</span>
+            <div class="su-chips su-chips-multi" id="dietChips" aria-label="Food style">
+              <button type="button" class="su-chip is-on" aria-pressed="true" data-value="Pure veg">🌿 Pure veg</button>
+              <button type="button" class="su-chip" aria-pressed="false" data-value="Jain">🪷 Jain</button>
+              <button type="button" class="su-chip" aria-pressed="false" data-value="No onion and garlic">🧅 No onion &amp; garlic</button>
+              <button type="button" class="su-chip" aria-pressed="false" data-value="Less oil">💧 Less oil</button>
+            </div>
+            <label class="su-field su-range">
+              <span>Spice level <b id="spiceName">Medium</b></span>
+              <input id="spiceLevel" type="range" min="0" max="4" step="1" value="2" aria-valuetext="Medium" />
+              <span class="su-chillies" id="chillies" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </label>
+            <label class="su-field">
+              <span>Allergies <small>optional, the kitchen will see this</small></span>
+              <input id="allergies" maxlength="500" placeholder="e.g. peanuts, cashew" />
+            </label>
+            <label class="su-switch">
+              <input type="checkbox" id="emailUpdates" checked />
+              <span class="su-switch-ui" aria-hidden="true"></span>
+              <span>Email me when my order is cooking and out for delivery</span>
+            </label>
+            <div class="su-nav"><button type="button" class="su-btn su-btn-ghost" data-back><span>Back</span></button><button type="button" class="su-btn su-btn-gold" data-next><span>Next: your login</span></button></div>
+          </fieldset>
+
+          <!-- 4. Account -->
+          <fieldset class="su-panel su-tilt" data-step="3">
+            <div class="su-card-shine" aria-hidden="true"></div>
+            <h3 class="su-title">Last step: <em>your login.</em></h3>
+            <label class="su-field">
+              <span>Username <b class="su-avail" id="usernameAvail" aria-live="polite"></b></span>
+              <input id="username" autocomplete="username" maxlength="50" placeholder="letters, numbers, . _ -" required />
+            </label>
+            <label class="su-field su-pass">
+              <span>Password</span>
+              <input id="password" type="password" autocomplete="new-password" maxlength="128" required />
+              <button type="button" class="su-eye" data-eye="password" aria-label="Show password"></button>
+            </label>
+            <div class="su-meter" aria-hidden="true"><i id="meterFill"></i></div>
+            <ul class="su-rules" id="passwordRules" aria-live="polite">
+              <li data-rule="length">6+ characters</li>
+              <li data-rule="upper">A capital letter</li>
+              <li data-rule="lower">A small letter</li>
+              <li data-rule="digit">A number</li>
+              <li data-rule="special">A special character</li>
+              <li data-rule="space" class="is-ok">No spaces</li>
+            </ul>
+            <label class="su-field su-pass">
+              <span>Retype password <b class="su-avail" id="matchState" aria-live="polite"></b></span>
+              <input id="confirmPassword" type="password" autocomplete="new-password" maxlength="128" required />
+              <button type="button" class="su-eye" data-eye="confirmPassword" aria-label="Show password"></button>
+            </label>
+            <div class="su-nav"><button type="button" class="su-btn su-btn-ghost" data-back><span>Back</span></button><button type="submit" class="su-btn su-btn-gold su-btn-big" id="createBtn"><span>Create my account</span></button></div>
+          </fieldset>
+        </form>
+        <div id="builderStatus" class="su-status d-none" role="alert"></div>
+      </section>
+
+      <p class="su-foot"><a href="/menu.html">Just browsing? See the menu</a> · <a href="/policies.html">Policies</a></p>
+    </main>
+
+    <div class="su-celebrate d-none" id="celebrate" role="status" aria-live="polite">
+      <div class="su-celebrate-plate" aria-hidden="true"><img src="/logo.jpg" alt="" /></div>
+      <strong>Welcome to the family, <span id="welcomeName"></span>!</strong>
+      <span>Taking you to the menu…</span>
+    </div>
+
+    <script src="/js/api.js"></script>
+    <script src="/js/signup.js"></script>
+  </body>
+</html>

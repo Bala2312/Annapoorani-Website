@@ -17,10 +17,9 @@
       "localConnectionString": "postgres://preview:preview@127.0.0.1:5432/annapoorani_preview"
     }
   ],
-  "send_email": [
-    {
-      "name": "EMAIL"
-    }
+  // Gmail SMTP mail Worker (mailer/). Deploy it before this Worker.
+  "services": [
+    { "binding": "MAILER", "service": "annapoorani-mailer" }
   ],
   "triggers": {
     "crons": ["0 * * * *"]

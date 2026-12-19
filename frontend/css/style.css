@@ -2805,3 +2805,14 @@ main td a:not(.btn):hover,
 .order-detail-items td, .order-detail-items th { white-space: nowrap; padding-left: 0.35rem; padding-right: 0.35rem; }
 .order-detail-items td:first-child { white-space: normal; }
 @media (max-width: 1399.98px) { .order-detail-items { font-size: 0.85rem; } .order-detail-total td { font-size: 0.95rem; } }
+
+/* Kitchen order card: "Item packed" tickbox */
+.order-packed { display: inline-flex; align-items: center; gap: 0.6rem; margin: 0.6rem 0.4rem 0 0; padding: 0.45rem 0.9rem 0.45rem 0.55rem; border-radius: 12px; cursor: pointer; border: 1.5px solid #d4ae3b; background: #fffaf0; color: #04301a; font-weight: 600; position: relative; transition: background 0.2s, box-shadow 0.2s; }
+.order-packed:hover { box-shadow: 0 6px 14px -8px rgba(138, 106, 18, 0.8); }
+.order-packed input { position: absolute; opacity: 0; }
+.order-packed-box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid #8a6a12; background: #fff; position: relative; flex: none; transition: all 0.2s; }
+.order-packed-box::after { content: ""; position: absolute; left: 7px; top: 2px; width: 6px; height: 12px; border: solid #04301a; border-width: 0 3px 3px 0; transform: rotate(45deg) scale(0); transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.order-packed input:checked + .order-packed-box { background: linear-gradient(180deg, #f1d65a, #d4ae3b); border-color: #8a6a12; }
+.order-packed input:checked + .order-packed-box::after { transform: rotate(45deg) scale(1); }
+.order-packed input:focus-visible + .order-packed-box { outline: 3px solid rgba(212, 174, 59, 0.5); outline-offset: 2px; }
+.order-packed.is-packed { background: #e9f7ee; border-color: #1d6a3e; cursor: default; }

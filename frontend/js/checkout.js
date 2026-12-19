@@ -1,310 +1,299 @@
-const CHECKOUT_DISHES = [
-  { name: 'Idli', image: '/assets/images/dishes/IDLI.jpg' },
-  { name: 'Dosa', image: '/assets/images/dishes/DOSA.webp' },
-  { name: 'Pongal', image: '/assets/images/dishes/PONGAL.jpg' },
-  { name: 'Parotta', image: '/assets/images/dishes/PAROTTA.jpg' },
-];
-let GST_RATE = 0.18;
-let DELIVERY_FEE = 0;
-let EXTRA_FEES = {};
+// Checkout: editable cart, add-ons (tick to add), recommended + top items,
+// delivery details, "Confirm checkout" -> gold bill + live order tracking.
+document.addEventListener('DOMContentLoaded', async () => {
+  const $ = (selector) => document.querySelector(selector);
+  const cartApi = window.annCart;
+  const { esc, money } = cartApi;
+  const state = {
+    gstRate: 0.18, deliveryFee: 0, extraFees: {}, menu: [], top: [], favorites: [],
+    orderingEnabled: false, placing: false, kitchenAddress: '',
+  };
+  const year = $('#year');
+  if (year) year.textContent = new Date().getFullYear();
 
-function formatRupees(value) {
-  return `₹${Number(value).toFixed(2)}`;
-}
+  const showNotice = (message) => {
+    const notice = $('#checkoutNotice');
+    notice.textContent = message;
+    notice.classList.toggle('d-none', !message);
+  };
+  const priceOf = (dishId) => {
+    const dish = state.menu.find((entry) => Number(entry.dish_id) === Number(dishId));
+    return dish && dish.unit_price != null ? Number(dish.unit_price) : null;
+  };
+  const menuIsOpen = () => state.menu.some((item) => item.status === 'published');
 
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  })[character]);
-}
-
-function getCheckoutCart() {
-  try {
-    const cart = JSON.parse(localStorage.getItem('annapooraniCart') || '[]');
-    return Array.isArray(cart) ? cart.filter((item) => Number(item.dishId) > 0 && Number(item.quantity) > 0) : [];
-  } catch (error) {
-    return [];
+  // ---------- items ----------
+  function renderItems() {
+    const cart = cartApi.items();
+    const list = $('#checkoutItems');
+    const qty = cart.reduce((sum, item) => sum + Number(item.quantity), 0);
+    $('#summaryCount').textContent = `${qty} ${qty === 1 ? 'item' : 'items'}`;
+    if (!cart.length) {
+      list.innerHTML = '<div class="ao-empty"><span aria-hidden="true">🍽️</span><p>Your cart is empty. Add something tasty below or from the menu.</p><a class="ao-btn ao-btn-ghost" href="/menu.html">Browse menu</a></div>';
+    } else {
+      list.innerHTML = cart.map((item) => {
+        const dish = state.menu.find((entry) => Number(entry.dish_id) === Number(item.dishId));
+        const price = priceOf(item.dishId);
+        return `<article class="ao-line">
+          <img src="${esc(cartApi.imageOf(dish, item.dishName))}" alt="" />
+          <div class="ao-line-copy">
+            <strong>${esc(item.dishName)}</strong>
+            <span>${price == null ? '<em class="ao-warn">Not on today\'s menu</em>' : `${money(price)} each`}</span>
+          </div>
+          <div class="ao-line-end">
+            ${cartApi.stepper(item.dishId, item.quantity, item.dishName)}
+            <b>${price == null ? '—' : money(price * item.quantity)}</b>
+            <button type="button" class="ao-remove" data-remove="${Number(item.dishId)}" aria-label="Remove ${esc(item.dishName)}">Remove</button>
+          </div>
+        </article>`;
+      }).join('');
+    }
+    renderTotals();
+    renderAddons();
+    renderRails();
   }
-}
 
-function renderCheckoutItems(items, menuItems) {
-  const checkoutItems = document.querySelector('#checkoutItems');
-  const summaryCount = document.querySelector('#summaryCount');
-  const subtotalEl = document.querySelector('#checkoutSubtotal');
-  const gstEl = document.querySelector('#checkoutGst');
-  const grandTotalEl = document.querySelector('#checkoutGrandTotal');
-  const feesEl = document.querySelector('#checkoutFees');
-  const gstLabel = document.querySelector('#gstLabel');
-  const totalQuantity = items.reduce((sum, item) => sum + Number(item.quantity), 0);
+  function renderTotals() {
+    const cart = cartApi.items();
+    let subtotal = 0;
+    let ready = cart.length > 0;
+    cart.forEach((item) => {
+      const price = priceOf(item.dishId);
+      if (price == null) ready = false; else subtotal += price * item.quantity;
+    });
+    subtotal = Math.round(subtotal * 100) / 100;
+    const gst = Math.round(subtotal * state.gstRate * 100) / 100;
+    const fees = Math.round((state.deliveryFee + Number(state.extraFees.packing_fee || 0) + Number(state.extraFees.service_fee || 0)) * 100) / 100;
+    $('#checkoutSubtotal').textContent = money(subtotal);
+    $('#checkoutGst').textContent = money(gst);
+    $('#checkoutFees').textContent = money(cart.length ? fees : 0);
+    $('#checkoutGrandTotal').textContent = money(cart.length ? subtotal + gst + fees : 0);
+    const button = $('#placeOrderButton');
+    button.disabled = state.placing || !ready || !state.orderingEnabled || !menuIsOpen();
+    if (!state.orderingEnabled) showNotice('Online ordering is switched off by the kitchen right now.');
+    else if (cart.length && !menuIsOpen()) showNotice('The kitchen is closed for orders right now. Please check back soon.');
+    else if (cart.length && !ready) showNotice('Some items are not on today\'s menu. Remove them to continue.');
+    else showNotice('');
+  }
 
-  summaryCount.textContent = `${totalQuantity} ${totalQuantity === 1 ? 'item' : 'items'}`;
-  if (!items.length) {
-    checkoutItems.innerHTML = '<div class="empty-state"><h5>Your cart is empty</h5><p>Add a dish from the menu to continue.</p><a class="btn btn-primary" href="/menu.html">Browse menu</a></div>';
-    subtotalEl.textContent = formatRupees(0);
-    gstEl.textContent = formatRupees(0);
-    grandTotalEl.textContent = formatRupees(0);
-    if (feesEl) feesEl.textContent = formatRupees(0);
+  function renderAddons() {
+    const inCart = new Map(cartApi.items().map((item) => [Number(item.dishId), item.quantity]));
+    const addons = state.menu.filter((dish) => cartApi.isAddon(dish) && dish.unit_price != null);
+    $('#addonsPanel').hidden = !addons.length;
+    $('#addonList').innerHTML = addons.map((dish) => {
+      const id = Number(dish.dish_id);
+      const on = inCart.has(id);
+      return `<li>
+        <label class="ao-addon ${on ? 'is-on' : ''}">
+          <span class="ao-veg" aria-hidden="true"></span>
+          <span class="ao-addon-name">${esc(dish.dish_name)}${dish.dish_description ? `<small>${esc(dish.dish_description)}</small>` : ''}</span>
+          <span class="ao-addon-price">+ ${money(dish.unit_price)}</span>
+          <input type="checkbox" data-addon="${id}" data-name="${esc(dish.dish_name)}" ${on ? 'checked' : ''} />
+          <span class="ao-check-ui" aria-hidden="true"></span>
+        </label>
+        ${on ? cartApi.stepper(id, inCart.get(id), dish.dish_name) : ''}
+      </li>`;
+    }).join('');
+  }
+
+  function card(dish, badge) {
+    const id = Number(dish.dish_id);
+    const qty = cartApi.qtyOf(id);
+    return `<article class="ao-card">
+      <div class="ao-card-img"><img src="${esc(cartApi.imageOf(dish, dish.dish_name))}" alt="" loading="lazy" />${badge ? `<span class="ao-card-badge">${esc(badge)}</span>` : ''}</div>
+      <strong>${esc(dish.dish_name)}</strong>
+      <div class="ao-card-foot"><b>${money(dish.unit_price)}</b>
+        ${qty ? cartApi.stepper(id, qty, dish.dish_name) : `<button type="button" class="ao-add" data-add="${id}" data-name="${esc(dish.dish_name)}">ADD</button>`}
+      </div>
+    </article>`;
+  }
+
+  function renderRails() {
+    const priced = state.menu.filter((dish) => dish.unit_price != null && !cartApi.isAddon(dish));
+    const inCart = new Set(cartApi.items().map((item) => Number(item.dishId)));
+    const favorites = new Set(state.favorites);
+    let reco = priced.filter((dish) => favorites.has(String(dish.dish_name).toLowerCase()) && !inCart.has(Number(dish.dish_id)));
+    if (reco.length < 3) reco = reco.concat(priced.filter((dish) => !inCart.has(Number(dish.dish_id)) && !reco.includes(dish)));
+    reco = reco.slice(0, 8);
+    $('#recommendedPanel').hidden = !reco.length;
+    $('#recoRail').innerHTML = reco.map((dish) => card(dish, favorites.has(String(dish.dish_name).toLowerCase()) ? 'Your favourite' : 'Pairs well')).join('');
+
+    const rank = new Map(state.top.map((entry, i) => [Number(entry.dish_id), i]));
+    const top = priced.filter((dish) => rank.has(Number(dish.dish_id))).sort((a, b) => rank.get(Number(a.dish_id)) - rank.get(Number(b.dish_id)));
+    const list = (top.length ? top : priced).slice(0, 8);
+    $('#topPanel').hidden = !list.length;
+    $('#topRail').innerHTML = list.map((dish, i) => card(dish, top.length ? `#${i + 1} bestseller` : 'On today')).join('');
+  }
+
+  // ---------- events ----------
+  window.addEventListener('cart:changed', () => { if (!state.placing) renderItems(); });
+  cartApi.wireSteppers($('#checkoutView'));
+  $('#checkoutView').addEventListener('click', (event) => {
+    const remove = event.target.closest('[data-remove]');
+    if (remove) cartApi.remove(Number(remove.dataset.remove));
+    const addButton = event.target.closest('[data-add]');
+    if (addButton) cartApi.add(Number(addButton.dataset.add), addButton.dataset.name, 1);
+    const rail = event.target.closest('[data-rail]');
+    if (rail) {
+      const el = document.getElementById(rail.dataset.rail);
+      el.scrollBy({ left: Number(rail.dataset.dir) * Math.max(220, el.clientWidth * 0.8), behavior: 'smooth' });
+    }
+  });
+  $('#addonList').addEventListener('change', (event) => {
+    const box = event.target.closest('[data-addon]');
+    if (!box) return;
+    if (box.checked) cartApi.add(Number(box.dataset.addon), box.dataset.name, 1);
+    else cartApi.remove(Number(box.dataset.addon));
+  });
+
+  // ---------- delivery details ----------
+  const fields = { name: $('#checkoutName'), phone: $('#checkoutPhone'), email: $('#checkoutEmail'), address: $('#checkoutAddress') };
+  function renderDetails() {
+    const ok = fields.name.value.trim() && fields.phone.value.trim() && fields.address.value.trim();
+    $('#detailsSummary').innerHTML = ok
+      ? `<span class="ao-pin" aria-hidden="true">📍</span><div><b>${esc(fields.name.value.trim())}</b> · ${esc(fields.phone.value.trim())}<br>${esc(fields.address.value.trim())}</div>`
+      : '<div>Add your name, phone and delivery address.</div>';
+    if (!ok) toggleDetails(true);
+  }
+  function toggleDetails(open) {
+    $('#detailsForm').classList.toggle('d-none', !open);
+    $('#editDetailsBtn').setAttribute('aria-expanded', String(open));
+    $('#editDetailsBtn').textContent = open ? 'Done' : 'Edit';
+  }
+  $('#editDetailsBtn').addEventListener('click', () => {
+    const open = $('#detailsForm').classList.contains('d-none');
+    toggleDetails(open);
+    if (!open) renderDetails();
+  });
+  Object.values(fields).forEach((input) => input.addEventListener('change', renderDetails));
+
+  // ---------- load ----------
+  renderItems();
+  const loads = await Promise.allSettled([
+    window.api.apiRequest('/auth/session'),
+    window.api.apiRequest('/settings/public'),
+    cartApi.menu(true),
+    window.api.apiRequest('/menu/top'),
+  ]);
+  const [session, settings, menu, top] = loads;
+  if (session.status !== 'fulfilled' || !session.value.user) {
+    localStorage.removeItem('ck_user');
+    window.location.replace(`/signup.html?next=${encodeURIComponent('/checkout.html')}`);
     return;
   }
-
-  let subtotal = 0;
-  let pricesReady = true;
-  checkoutItems.innerHTML = items.map((item) => {
-    const dishName = item.dishName || 'Dish';
-    const menuItem = menuItems.find((entry) => Number(entry.dish_id) === Number(item.dishId));
-    const unitPrice = menuItem && menuItem.unit_price != null ? Number(menuItem.unit_price) : null;
-    const hasPrice = Number.isFinite(unitPrice) && unitPrice > 0;
-    if (!hasPrice) pricesReady = false;
-    const lineTotal = hasPrice ? unitPrice * Number(item.quantity) : null;
-    if (lineTotal != null) subtotal += lineTotal;
-    const image = CHECKOUT_DISHES.find((dish) => dish.name.toLowerCase() === dishName.toLowerCase())?.image || '/logo.jpg';
-    return `<article class="checkout-item">
-      <img src="${image}" alt="${escapeHtml(dishName)}" />
-      <div class="checkout-item-copy">
-        <strong>${escapeHtml(dishName)}</strong>
-        <span>${Number(item.quantity)} × ${hasPrice ? formatRupees(unitPrice) : 'Price unavailable'}</span>
-      </div>
-      <span class="checkout-item-quantity">${hasPrice ? formatRupees(lineTotal) : '—'}</span>
-    </article>`;
-  }).join('');
-
-  subtotal = Math.round((subtotal + Number.EPSILON) * 100) / 100;
-  const gst = Math.round((subtotal * GST_RATE + Number.EPSILON) * 100) / 100;
-  const extraFeeTotal = Math.round((
-    DELIVERY_FEE
-    + Number(EXTRA_FEES.packing_fee || 0)
-    + Number(EXTRA_FEES.service_fee || 0)
-  ) * 100 + Number.EPSILON) / 100;
-  subtotalEl.textContent = formatRupees(subtotal);
-  gstEl.textContent = formatRupees(gst);
-  grandTotalEl.textContent = formatRupees(subtotal + gst + extraFeeTotal);
-  if (feesEl) feesEl.textContent = formatRupees(extraFeeTotal);
-  return pricesReady;
-}
-
-function showCheckoutNotice(message) {
-  const notice = document.querySelector('#checkoutNotice');
-  notice.textContent = message;
-  notice.classList.remove('d-none');
-}
-
-document.addEventListener('DOMContentLoaded', async () => {
-  document.querySelector('#year').textContent = new Date().getFullYear();
-  const form = document.querySelector('#checkoutForm');
-  const nameInput = document.querySelector('#checkoutName');
-  const phoneInput = document.querySelector('#checkoutPhone');
-  const emailInput = document.querySelector('#checkoutEmail');
-  const notesInput = document.querySelector('#checkoutNotes');
-  const addressInput = document.querySelector('#checkoutAddress');
-  const policyAcceptedInput = document.querySelector('#checkoutPolicyAccepted');
-  const honeypotInput = document.querySelector('#checkoutWebsite');
-  const submitButton = document.querySelector('#placeOrderButton');
-  const cart = getCheckoutCart();
-  let publicOrderingEnabled = false;
-  let menuItems = [];
-
-  try {
-    const profile = JSON.parse(localStorage.getItem('ck_user') || '{}');
-    if (profile.role === 'customer') {
-      const profileData = await window.api.apiRequest('/customer/profile');
-      if (profileData.profile?.email && emailInput) emailInput.value = profileData.profile.email;
-      if (profileData.profile?.name && nameInput) nameInput.value = profileData.profile.name;
-      if (profileData.profile?.phone && phoneInput) phoneInput.value = profileData.profile.phone;
-      const defaultAddress = (profileData.addresses || []).find((address) => address.is_default) || (profileData.addresses || [])[0];
-      if (defaultAddress && addressInput) {
-        const formatted = [
-          defaultAddress.house_flat,
-          defaultAddress.street,
-          defaultAddress.area,
-          defaultAddress.city,
-          defaultAddress.pin_code,
-          defaultAddress.landmark,
-        ].filter(Boolean).join(', ');
-        addressInput.value = formatted;
-      }
-    }
-  } catch (error) {
-    // Checkout remains usable with a manually entered address.
-  }
-
-  renderCheckoutItems(cart, menuItems);
-  submitButton.disabled = true;
-
-  try {
-    const settings = await window.api.apiRequest('/settings/public');
-    publicOrderingEnabled = settings.public_ordering_enabled === true;
-    const configuredGstRate = settings.gst_rate === null || settings.gst_rate === undefined || settings.gst_rate === ''
-      ? 18
-      : Number(settings.gst_rate);
-    GST_RATE = (Number.isFinite(configuredGstRate) ? configuredGstRate : 18) / 100;
-    DELIVERY_FEE = Number(settings.delivery_fee || 0);
-    EXTRA_FEES = settings.extra_fees || {};
-    if (gstLabel) gstLabel.textContent = `GST (${(Number.isFinite(configuredGstRate) ? configuredGstRate : 18).toFixed(2).replace(/\.?0+$/, '')}%)`;
-  } catch (error) {
-    console.error('Unable to load public ordering configuration', error);
-    showCheckoutNotice(window.ui.sanitizeUserError(error, 'Ordering configuration is unavailable. Orders cannot be submitted.'));
-  }
-
-  try {
-    const menuData = await window.api.apiRequest('/menu/today');
-    menuItems = menuData.menu || [];
-  } catch (error) {
-    showCheckoutNotice(window.ui.sanitizeUserError(error, 'The menu is temporarily unavailable.'));
-  }
-  let pricesReady = renderCheckoutItems(cart, menuItems);
-  let menuIsOpen = menuItems.some((item) => item.status === 'published');
-  submitButton.disabled = !cart.length || !publicOrderingEnabled || !pricesReady || !menuIsOpen;
-  if (!publicOrderingEnabled) {
-    showCheckoutNotice('Online order submission is currently disabled until the business configures its order-confirmation process.');
-  } else if (cart.length && !menuIsOpen) {
-    showCheckoutNotice('Orders are currently closed. Please check back when the kitchen opens a service.');
-  } else if (cart.length && !pricesReady) {
-    showCheckoutNotice('One or more dishes no longer have a configured price. Please contact the kitchen.');
-  }
-
-  form.addEventListener('input', () => document.querySelector('#checkoutNotice').classList.add('d-none'));
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const customerName = nameInput.value.trim();
-    const phone = phoneInput.value.trim();
-    if (!publicOrderingEnabled) {
-      showCheckoutNotice('Order submission is currently disabled until the business configuration is complete.');
-      return;
-    }
-    if (!cart.length) {
-      showCheckoutNotice('Your cart is empty. Add a dish before placing an order.');
-      return;
-    }
-    if (!customerName || !phone) {
-      showCheckoutNotice('Enter your name and mobile number to continue.');
-      return;
-    }
-    if (!policyAcceptedInput || !policyAcceptedInput.checked) {
-      showCheckoutNotice('Accept the published policies before placing an order.');
-      return;
-    }
-    submitButton.disabled = true;
-    submitButton.textContent = 'Sending order…';
-
+  const user = session.value.user;
+  if (user.role === 'customer') {
     try {
-      const currentMenuData = await window.api.apiRequest('/menu/today');
-      const currentMenuItems = currentMenuData.menu || [];
-      const activeMenu = currentMenuItems.find((item) => item.status === 'published');
-      if (!activeMenu) {
-        throw new Error('Orders are currently closed. Please check back when the kitchen opens a service.');
+      const data = await window.api.apiRequest('/customer/profile');
+      const profile = data.profile || {};
+      fields.name.value = profile.name || '';
+      fields.phone.value = profile.phone || '';
+      fields.email.value = profile.email || '';
+      state.favorites = (profile.favorite_dishes || []).map((name) => String(name).toLowerCase());
+      const address = (data.addresses || []).find((a) => a.is_default) || (data.addresses || [])[0];
+      if (address) {
+        fields.address.value = [address.house_flat, address.street, address.area, address.city, address.pin_code]
+          .filter(Boolean).join(', ') + (address.landmark ? ` (near ${address.landmark})` : '')
+          + (address.delivery_instructions ? `. ${address.delivery_instructions}` : '');
       }
+    } catch (error) { /* customer can type details */ }
+  } else {
+    fields.name.value = user.name || '';
+  }
+  renderDetails();
+  if (settings.status === 'fulfilled') {
+    const s = settings.value;
+    state.orderingEnabled = s.public_ordering_enabled === true;
+    const rate = s.gst_rate == null || s.gst_rate === '' ? 18 : Number(s.gst_rate);
+    state.gstRate = (Number.isFinite(rate) ? rate : 18) / 100;
+    $('#gstLabel').textContent = `GST (${(state.gstRate * 100).toFixed(2).replace(/\.?0+$/, '')}%)`;
+    state.deliveryFee = Number(s.delivery_fee || 0);
+    state.extraFees = s.extra_fees || {};
+    state.kitchenAddress = s.kitchen_address || '';
+    if (s.payment_mode === 'online') {
+      $('#paymentModeLabel').textContent = 'Pay online';
+      $('#paymentModeHelp').textContent = 'The kitchen will share payment details when it accepts your order.';
+    }
+  } else {
+    showNotice('Ordering settings could not be loaded. Please refresh the page.');
+  }
+  state.menu = menu.status === 'fulfilled' ? menu.value : [];
+  state.top = top.status === 'fulfilled' ? top.value.top || [] : [];
+  renderItems();
 
-      const availableDishIds = new Set(currentMenuItems.map((item) => Number(item.dish_id)));
-      const unavailableItem = cart.find((item) => !availableDishIds.has(Number(item.dishId)));
-      if (unavailableItem) {
-        throw new Error(`${unavailableItem.dishName} is no longer on today's menu. Please update your cart.`);
-      }
-      const priceChanged = cart.some((cartItem) => {
-        const displayedItem = menuItems.find((item) => Number(item.dish_id) === Number(cartItem.dishId));
-        const currentItem = currentMenuItems.find((item) => Number(item.dish_id) === Number(cartItem.dishId));
-        return !displayedItem || !currentItem || currentItem.unit_price == null
-          || Number(currentItem.unit_price) !== Number(displayedItem.unit_price);
+  // ---------- confirm checkout ----------
+  $('#checkoutForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const cart = cartApi.items();
+    const name = fields.name.value.trim();
+    const phone = fields.phone.value.trim();
+    const address = fields.address.value.trim();
+    if (!cart.length) { showNotice('Your cart is empty.'); return; }
+    if (!name || !phone || !address) {
+      toggleDetails(true);
+      showNotice('Add your name, phone and delivery address.');
+      (!name ? fields.name : !phone ? fields.phone : fields.address).focus();
+      return;
+    }
+    if (!$('#checkoutPolicyAccepted').checked) {
+      showNotice('Please tick the box to accept the policies.');
+      $('#checkoutPolicyAccepted').focus();
+      return;
+    }
+    const button = $('#placeOrderButton');
+    state.placing = true;
+    button.disabled = true;
+    button.classList.add('is-busy');
+    button.querySelector('span').textContent = 'Confirming…';
+    try {
+      const fresh = await cartApi.menu(true);
+      const active = fresh.find((item) => item.status === 'published');
+      if (!active) throw new Error('The kitchen just closed for orders. Please check back soon.');
+      const changed = cart.some((item) => {
+        const now = fresh.find((dish) => Number(dish.dish_id) === Number(item.dishId));
+        return !now || now.unit_price == null || Number(now.unit_price) !== priceOf(item.dishId);
       });
-      if (priceChanged) {
-        menuItems = currentMenuItems;
-        pricesReady = renderCheckoutItems(cart, menuItems);
-        menuIsOpen = menuItems.some((item) => item.status === 'published');
-        submitButton.disabled = !cart.length || !publicOrderingEnabled || !pricesReady || !menuIsOpen;
-        throw new Error('Menu prices changed. Review the updated total before placing your order.');
+      if (changed) {
+        state.menu = fresh;
+        throw new Error('Prices or availability just changed. Please check the updated total.');
       }
-
-      const noteParts = ['Order request submitted; confirmation and payment are not handled by this website.'];
-      const orderNotes = notesInput.value.trim();
-      if (orderNotes) noteParts.push(`Customer note: ${orderNotes}`);
-
+      const note = $('#checkoutNotes').value.trim();
       const result = await window.api.apiRequest('/orders/public', {
         method: 'POST',
         body: JSON.stringify({
-          daily_menu_id: Number(activeMenu.menu_id),
-          customer_name: customerName,
+          daily_menu_id: Number(active.menu_id),
+          customer_name: name,
           customer_phone: phone,
-          customer_email: emailInput ? emailInput.value.trim() || null : null,
-          website_url: honeypotInput.value,
-          notes: noteParts.join(' | '),
-          delivery_address: addressInput ? addressInput.value.trim() : '',
-          policy_accepted: policyAcceptedInput ? policyAcceptedInput.checked : false,
+          customer_email: fields.email.value.trim() || null,
+          website_url: $('#checkoutWebsite').value,
+          notes: ['Order request submitted via website.', note ? `Customer note: ${note}` : ''].filter(Boolean).join(' | '),
+          delivery_address: address,
+          policy_accepted: true,
           items: cart.map((item) => ({ dish_id: Number(item.dishId), quantity: Number(item.quantity), notes: '' })),
         }),
       });
-
       localStorage.removeItem('annapooraniCart');
-      localStorage.removeItem('annapooraniCheckoutDetails');
-      const deliverySummary = Object.entries(result.notification_delivery || {})
-        .map(([channel, state]) => `${channel}: ${state.replaceAll('_', ' ')}`)
-        .join('; ');
-      document.querySelector('#orderSuccessMessage').textContent = `Order request #${result.order_id} has been received. It is not confirmed or charged by this website.${deliverySummary ? ` Order updates — ${deliverySummary}.` : ''}`;
-      form.classList.add('d-none');
-      document.querySelector('.order-summary').classList.add('d-none');
-      document.querySelector('.checkout-heading').classList.add('d-none');
-      renderBill(result.bill);
-      document.querySelector('#orderSuccess').classList.remove('d-none');
-      document.querySelector('#orderSuccess').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      cartApi.save([]);
+      showSuccess(result);
     } catch (error) {
-      showCheckoutNotice(window.ui.sanitizeUserError(error, 'Unable to place the order. Please try again.'));
-      submitButton.disabled = !cart.length || !publicOrderingEnabled || !pricesReady || !menuIsOpen;
-      submitButton.textContent = 'Check order availability';
+      showNotice(window.ui.sanitizeUserError(error, 'Unable to place the order. Please try again.'));
+      state.placing = false;
+      button.classList.remove('is-busy');
+      button.querySelector('span').textContent = 'Confirm checkout';
+      renderItems();
     }
   });
 
-  function renderBill(bill) {
-    const root = document.querySelector('#orderBill');
-    if (!root || !bill) return;
-    const esc = window.ui.escapeHtml;
-    const money = (value) => (value == null ? '—' : `₹${Number(value).toFixed(2)}`);
-    const placed = bill.placed_at ? new Date(bill.placed_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
-    root.innerHTML = `
-      <div class="order-bill-head">
-        <div><strong>Sri Annapoorani Veg Delight</strong><small>Order #${Number(bill.order_id)} · ${esc(placed)}</small></div>
-        <span class="order-bill-tag">Bill</span>
-      </div>
-      <div class="order-bill-customer">
-        <div><span>Name</span>${esc(bill.customer_name || '')}</div>
-        <div><span>Phone</span>${esc(bill.customer_phone || '')}</div>
-        ${bill.customer_email ? `<div><span>Email</span>${esc(bill.customer_email)}</div>` : ''}
-        <div><span>Delivery address</span>${esc(bill.delivery_address || 'Pickup')}</div>
-      </div>
-      <table class="table table-sm mb-0">
-        <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Price</th><th class="text-end">Amount</th></tr></thead>
-        <tbody>${(bill.items || []).map((item) => `
-          <tr><td>${esc(item.dish_name)}</td><td class="text-end">${Number(item.quantity)}</td>
-          <td class="text-end">${money(item.unit_price)}</td><td class="text-end">${money(item.line_total)}</td></tr>`).join('')}</tbody>
-        <tfoot>
-          <tr><td colspan="3" class="text-end">Subtotal</td><td class="text-end">${money(bill.subtotal)}</td></tr>
-          <tr><td colspan="3" class="text-end">GST (${Number(bill.gst_rate_percent ?? 18)}%)</td><td class="text-end">${money(bill.gst)}</td></tr>
-          ${Number(bill.delivery_fee) ? `<tr><td colspan="3" class="text-end">Delivery</td><td class="text-end">${money(bill.delivery_fee)}</td></tr>` : ''}
-          ${Number(bill.other_fees) ? `<tr><td colspan="3" class="text-end">Other fees</td><td class="text-end">${money(bill.other_fees)}</td></tr>` : ''}
-          <tr class="order-bill-total"><td colspan="3" class="text-end">Total payable</td><td class="text-end">${money(bill.total_amount)}</td></tr>
-        </tfoot>
-      </table>
-      <p class="small mb-0 mt-2">Payment is not collected by this website. The kitchen will confirm your order.</p>`;
-    root.classList.remove('d-none');
-    const printButton = document.querySelector('#printBill');
-    if (printButton) {
-      printButton.classList.remove('d-none');
-      printButton.onclick = () => window.print();
+  function showSuccess(result) {
+    const bill = { kitchen_address: state.kitchenAddress, ...result.bill };
+    $('#checkoutView').classList.add('d-none');
+    $('#orderSuccess').classList.remove('d-none');
+    $('#orderBill').innerHTML = window.orderTracker.billHtml(bill);
+    $('#orderTracker').innerHTML = window.orderTracker.trackerHtml({ id: result.order_id, status: result.status || 'placed' });
+    $('#printBill').addEventListener('click', () => window.print());
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (user.role === 'customer') {
+      window.orderTracker.follow(result.order_id, $('#orderTracker')).catch(() => {});
     }
-  }
-
-  try {
-    const savedDetails = JSON.parse(localStorage.getItem('annapooraniCheckoutDetails') || 'null');
-    if (savedDetails) {
-      nameInput.value = savedDetails.customerName || nameInput.value;
-      phoneInput.value = savedDetails.phone || '';
-      if (emailInput) emailInput.value = savedDetails.email || emailInput.value;
-      notesInput.value = savedDetails.notes || '';
-      if (addressInput) addressInput.value = savedDetails.deliveryAddress || '';
-      localStorage.removeItem('annapooraniCheckoutDetails');
-    }
-  } catch (error) {
-    localStorage.removeItem('annapooraniCheckoutDetails');
   }
 });

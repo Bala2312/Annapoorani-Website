@@ -253,7 +253,12 @@ def create_public_order(
             "order_id": order.id,
             "status": order.status,
             "notification_delivery": delivery,
-            "bill": _public_bill(order),
+            "bill": {
+                **_public_bill(order),
+                "status": order.status,
+                "kitchen_address": saved.get("kitchen_address") or "",
+                "kitchen_phone": saved.get("business_phone") or "",
+            },
         }
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -349,6 +354,7 @@ def my_orders(
                     }
                     for item in order.items
                 ],
+                **OrderService._order_totals(order),
             }
             for order in orders
         ]
@@ -581,8 +587,9 @@ def update_order_status(
     allowed_next = {
         "placed": {"confirmed", "preparing", "cancelled"},
         "included_in_batch": {"preparing", "cancelled"},
-        "confirmed": {"preparing", "cancelled"},
-        "preparing": {"ready", "cancelled"},
+        # "Packed" on the kitchen order card sends the order straight out for delivery.
+        "confirmed": {"preparing", "out_for_delivery", "cancelled"},
+        "preparing": {"ready", "out_for_delivery", "cancelled"},
         "ready": {"out_for_delivery", "delivered", "fulfilled"},
         "out_for_delivery": {"delivered"},
     }

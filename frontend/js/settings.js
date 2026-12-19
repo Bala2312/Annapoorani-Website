@@ -80,6 +80,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.querySelector('#settingCutoff').value = saved.cutoff || config.service_day?.cutoff || '00:00';
     document.querySelector('#settingPhone').value = saved.business_phone || config.business_contact?.phone || '';
     document.querySelector('#settingEmail').value = saved.business_email || config.business_contact?.email || '';
+    const kitchenAddress = document.querySelector('#settingKitchenAddress');
+    if (kitchenAddress) kitchenAddress.value = saved.kitchen_address || '';
     document.querySelector('#settingPaymentMode').value = saved.payment_mode || config.ordering?.payment_mode || 'unconfigured';
     document.querySelector('#settingConfirmationMode').value = saved.order_confirmation_mode || config.ordering?.confirmation_mode || 'unconfigured';
     document.querySelector('#settingDomain').value = saved.domain || '';
@@ -94,6 +96,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         cutoff: document.querySelector('#settingCutoff').value,
         business_phone: document.querySelector('#settingPhone').value.trim(),
         business_email: document.querySelector('#settingEmail').value.trim(),
+        kitchen_address: (document.querySelector('#settingKitchenAddress')?.value || '').trim(),
         payment_mode: document.querySelector('#settingPaymentMode').value,
         order_confirmation_mode: document.querySelector('#settingConfirmationMode').value,
         domain: document.querySelector('#settingDomain').value.trim(),

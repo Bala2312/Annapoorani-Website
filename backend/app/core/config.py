@@ -103,10 +103,10 @@ if APP_ENV in {"staging", "production"} and not WORKER_SNAPSHOT and (
 CUSTOMER_PASSWORD_RESET_TTL_MINUTES = int(os.getenv("CUSTOMER_PASSWORD_RESET_TTL_MINUTES", "30"))
 if CUSTOMER_PASSWORD_RESET_TTL_MINUTES < 5 or CUSTOMER_PASSWORD_RESET_TTL_MINUTES > 120:
     raise RuntimeError("CUSTOMER_PASSWORD_RESET_TTL_MINUTES must be between 5 and 120.")
-_admin_mfa_required = os.getenv(
-    "ADMIN_MFA_REQUIRED",
-    "false" if APP_ENV in {"development", "test"} else "true",
-).strip().lower()
+# Off by default (owner's decision, Dec 2026): a correct username and password
+# signs staff and admins straight in. Set ADMIN_MFA_REQUIRED=true to bring back
+# the authenticator step for administrators.
+_admin_mfa_required = os.getenv("ADMIN_MFA_REQUIRED", "false").strip().lower()
 if _admin_mfa_required not in {"true", "false"}:
     raise RuntimeError("ADMIN_MFA_REQUIRED must be either true or false.")
 ADMIN_MFA_REQUIRED = _admin_mfa_required == "true"
@@ -147,6 +147,10 @@ SMTP_USERNAME = os.getenv("SMTP_USERNAME", "").strip()
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").strip()
 SMTP_FROM = os.getenv("SMTP_FROM", "").strip()
 SMTP_USE_SSL = os.getenv("SMTP_USE_SSL", "false").strip().lower() == "true"
+# Sender shown on customer emails. On Cloudflare the "annapoorani-mailer" Worker
+# (mailer/) does the actual Gmail SMTP send; its app password is a Worker secret.
+EMAIL_FROM = os.getenv("EMAIL_FROM", "").strip() or SMTP_FROM
+EMAIL_FROM_NAME = os.getenv("EMAIL_FROM_NAME", "Sri Annapoorani Veg Delight").strip()
 SMTP_CONFIGURED = bool(SMTP_HOST and SMTP_USERNAME and SMTP_PASSWORD and SMTP_FROM)
 SMS_CONFIGURED = SMS_PROVIDER == "twilio" and all(
     (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER)

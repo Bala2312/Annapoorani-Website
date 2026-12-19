@@ -78,7 +78,7 @@ class PhoneChangeConfirm(PhoneChangeRequest):
 
 class PasswordChange(BaseModel):
     current_password: str
-    new_password: str = Field(..., min_length=12, max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)
 
 
 class AccountDeletion(BaseModel):
@@ -101,16 +101,9 @@ def _require_customer(user: User) -> None:
 
 
 def _check_new_password(password: str) -> None:
-    if (
-        len(password) < 12
-        or not any(char.isupper() for char in password)
-        or not any(char.islower() for char in password)
-        or not any(char.isdigit() for char in password)
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="Password must be at least 12 characters and include upper-case, lower-case, and a number.",
-        )
+    from app.api.auth import validate_customer_password
+
+    validate_customer_password(password)
 
 
 def _normalize_phone(value: str) -> str:

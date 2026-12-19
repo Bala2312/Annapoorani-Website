@@ -32,7 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (form) form.classList.toggle('d-none', showSignup);
     if (signupForm) signupForm.classList.toggle('d-none', !showSignup);
     if (authTitle) authTitle.textContent = showSignup ? 'Create account' : 'Welcome back';
-    if (authSubtitle) authSubtitle.textContent = showSignup ? 'Create a customer account' : 'Customer or provisioned kitchen access';
+    if (authSubtitle) authSubtitle.textContent = showSignup ? 'Create a customer account' : 'Kitchen team login';
     if (toggleButton) toggleButton.textContent = showSignup ? 'Login' : 'Sign Up';
     setStatus(statusEl, '');
     setStatus(signupStatusEl, '');
@@ -187,12 +187,12 @@ document.addEventListener('DOMContentLoaded', () => {
     event.preventDefault();
     const password = document.querySelector('#resetNewPassword').value;
     if (
-      password.length < 12
+      password.length < 6
       || !/[A-Z]/.test(password)
       || !/[a-z]/.test(password)
       || !/\d/.test(password)
     ) {
-      setStatus(document.querySelector('#passwordResetConfirmStatus'), 'Password must be at least 12 characters and include upper-case, lower-case, and a number.', 'warning');
+      setStatus(document.querySelector('#passwordResetConfirmStatus'), 'Password needs a capital letter, a small letter and a number (6+ characters for customers, 12+ for the kitchen team).', 'warning');
       return;
     }
     const submitButton = resetConfirmForm.querySelector('button[type="submit"]');
@@ -225,6 +225,10 @@ document.addEventListener('DOMContentLoaded', () => {
       toggleButton?.classList.remove('d-none');
     });
   });
+
+  if (window.location.hash === '#forgot') {
+    document.querySelector('#forgotPasswordLink')?.click();
+  }
 
   const resetToken = new URLSearchParams(window.location.hash.slice(1)).get('reset_token');
   if (resetToken) {

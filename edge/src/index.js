@@ -9,6 +9,7 @@
 const PUBLIC_CACHE = [
   // [pattern, seconds]
   [/^\/api\/menu\/today$/, 60],
+  [/^\/api\/menu\/top$/, 300],
   [/^\/api\/settings\/public$/, 60],
   [/^\/api\/policies$/, 300],
   [/^\/api\/policies\/files\/[a-f0-9]{32}\.pdf$/, 3600],

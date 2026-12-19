@@ -27,7 +27,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     included_in_batch: ['preparing', 'cancelled'],
     confirmed: ['preparing', 'cancelled'],
     preparing: ['ready', 'cancelled'],
-    ready: ['out_for_delivery', 'delivered'],
+    ready: ['delivered'],
     out_for_delivery: ['delivered'],
   };
 
@@ -232,8 +232,14 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
           <div class="order-detail-actions">
             ${['placed', 'included_in_batch'].includes(order.status) && order.id !== 'draft'
-              ? `<button type="button" class="btn btn-sm btn-success mt-2" data-confirm-order="${Number(order.id)}">Confirm order</button>`
+              ? `<button type="button" class="btn btn-sm btn-success mt-2" data-confirm-order="${Number(order.id)}">Accept order</button>`
               : ''}
+            ${order.id !== 'draft' && ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'fulfilled'].includes(order.status) ? `
+              <label class="order-packed ${['out_for_delivery', 'delivered', 'fulfilled'].includes(order.status) ? 'is-packed' : ''}">
+                <input type="checkbox" data-packed-order="${Number(order.id)}" ${['out_for_delivery', 'delivered', 'fulfilled'].includes(order.status) ? 'checked disabled' : ''} />
+                <span class="order-packed-box" aria-hidden="true"></span>
+                <span>${['out_for_delivery', 'delivered', 'fulfilled'].includes(order.status) ? 'Item packed · out for delivery' : 'Item packed (sends it out for delivery)'}</span>
+              </label>` : ''}
             ${order.id !== 'draft' ? `<a class="btn btn-sm btn-outline-primary mt-2 ms-1" href="/api/orders/${Number(order.id)}/invoice" target="_blank" rel="noopener">Receipt</a>` : ''}
             ${(nextOrderStatuses[order.status] || []).map((nextStatus) => `
               <button type="button" class="btn btn-sm btn-outline-success mt-2 ms-1" data-order-lifecycle="${Number(order.id)}" data-next-status="${escapeHtml(nextStatus)}">Mark ${escapeHtml(nextStatus.replaceAll('_', ' '))}</button>
@@ -258,11 +264,29 @@ document.addEventListener('DOMContentLoaded', async () => {
           button.disabled = true;
           try {
             await window.api.apiRequest(`/orders/${encodeURIComponent(button.dataset.confirmOrder)}/confirm`, { method: 'POST' });
-            window.ui.showToast('Order confirmed.', 'success');
+            window.ui.showToast('Order accepted. The customer now sees it cooking.', 'success');
             await loadOrders();
           } catch (error) {
             window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to confirm order.'), 'error');
             button.disabled = false;
+          }
+        });
+      });
+      orderListEl.querySelectorAll('[data-packed-order]').forEach((box) => {
+        box.addEventListener('change', async () => {
+          if (!box.checked) return;
+          box.disabled = true;
+          try {
+            await window.api.apiRequest(`/orders/${encodeURIComponent(box.dataset.packedOrder)}/status`, {
+              method: 'POST',
+              body: JSON.stringify({ status: 'out_for_delivery' }),
+            });
+            window.ui.showToast(`Order #${box.dataset.packedOrder} packed and out for delivery.`, 'success');
+            await loadOrders();
+          } catch (error) {
+            box.checked = false;
+            box.disabled = false;
+            window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to mark the order packed.'), 'error');
           }
         });
       });

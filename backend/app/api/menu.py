@@ -47,6 +47,30 @@ def menu_for_today(db: Session = Depends(get_db)):
     return {"menu": MenuService.get_menu_for_service(db)}
 
 
+@router.get("/top")
+def top_dishes(db: Session = Depends(get_db)):
+    """Most-ordered dishes over the last 30 days (public; cached briefly at the edge)."""
+    from datetime import datetime, timedelta
+
+    from sqlalchemy import func
+
+    from app.models.dish import Dish
+    from app.models.order import OrderItem
+
+    since = datetime.utcnow() - timedelta(days=30)
+    rows = (
+        db.query(OrderItem.dish_id, Dish.name, func.sum(OrderItem.quantity).label("qty"))
+        .join(Order, Order.id == OrderItem.order_id)
+        .join(Dish, Dish.id == OrderItem.dish_id)
+        .filter(Order.placed_at >= since, Order.status != "cancelled")
+        .group_by(OrderItem.dish_id, Dish.name)
+        .order_by(func.sum(OrderItem.quantity).desc())
+        .limit(8)
+        .all()
+    )
+    return {"top": [{"dish_id": row.dish_id, "dish_name": row.name, "ordered": int(row.qty or 0)} for row in rows]}
+
+
 @router.post("/open")
 def open_menu(payload: OpenMenuRequest, db: Session = Depends(get_db), _: object = Depends(require_permission("menu"))):
     try:

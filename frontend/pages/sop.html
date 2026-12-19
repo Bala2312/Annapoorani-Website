@@ -85,8 +85,9 @@
                   </div>
                   <div class="mb-3">
                     <label class="form-label" for="dishMenuLabel">Short menu label</label>
-                    <input id="dishMenuLabel" type="text" class="form-control" maxlength="40" placeholder="Flaky" />
-                    <span class="form-text text-muted">A short label customers see on the menu, such as “Flaky” for parotta.</span>
+                    <input id="dishMenuLabel" type="text" class="form-control" maxlength="40" placeholder="Flaky" list="dishMenuLabelOptions" />
+                    <datalist id="dishMenuLabelOptions"><option value="Add-on"></option><option value="Breakfast"></option><option value="Classic"></option><option value="Comfort"></option><option value="Flaky"></option></datalist>
+                    <span class="form-text text-muted">A short label customers see on the menu, such as “Flaky” for parotta. Use <strong>Add-on</strong> for extras like extra sambar or extra vada: they show at checkout as tick-to-add extras. Set their price when you open the service on the Orders page.</span>
                   </div>
                   <div class="mb-3">
                     <label class="form-label" for="dishImage">Dish photo</label>

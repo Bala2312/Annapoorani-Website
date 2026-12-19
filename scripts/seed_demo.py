@@ -28,6 +28,10 @@ DISHES = [
     ("Pongal", "Comfort", "Rice and lentils with pepper, cumin and ghee.", 55),
     ("Parotta", "Flaky", "Layered, flaky flatbread with salna.", 50),
     ("Lemon Rice", "Lunch", "Tangy tempered rice with peanuts and curry leaves.", 70),
+    # Add-ons: menu label "Add-on" shows them as tick-to-add extras at checkout.
+    ("Extra Sambar", "Add-on", "A bowl of our tiffin sambar.", 15),
+    ("Extra Vada", "Add-on", "One crisp medu vada.", 20),
+    ("Filter Coffee", "Add-on", "Strong, frothy South Indian filter coffee.", 25),
 ]
 
 

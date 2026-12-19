@@ -7,10 +7,11 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link rel="stylesheet" href="/css/style.css" />
     <link rel="stylesheet" href="/css/customer.css" />
+    <link rel="stylesheet" href="/css/order-flow.css" />
     <meta name="theme-color" content="#04301a" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
-  <body class="cx">
+  <body class="cx ao-checkout-page">
     <header class="public-header">
       <div class="container py-3">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
@@ -35,110 +36,98 @@
     </header>
 
     <main class="section-shell checkout-main">
-      <div class="container">
-        <div class="checkout-heading">
+      <div class="container" id="checkoutView">
+        <div class="ao-heading">
           <div>
             <span class="section-kicker">Final step</span>
             <h1 class="section-heading">Review your order</h1>
-            <p class="muted-copy">Confirm your details and choose how you would like to pay the kitchen.</p>
           </div>
-          <a class="btn btn-ghost" href="/menu.html">Back to menu</a>
+          <a class="ao-btn ao-btn-ghost" href="/menu.html">&larr; Add more from the menu</a>
         </div>
 
-        <div id="checkoutNotice" class="alert alert-danger checkout-notice d-none" role="alert"></div>
+        <div id="checkoutNotice" class="ao-notice d-none" role="alert"></div>
 
-        <div class="checkout-layout">
-          <section class="checkout-panel" aria-labelledby="detailsHeading">
-            <h2 id="detailsHeading">Your details</h2>
-            <p class="checkout-panel-intro">We’ll attach these details to your kitchen order.</p>
-            <form id="checkoutForm" novalidate>
-              <div class="checkout-fields">
-                <div>
-                  <label class="field-label" for="checkoutName">Full name</label>
-                  <input class="form-control" id="checkoutName" name="customer_name" autocomplete="name" required />
-                </div>
-                <div>
-                  <label class="field-label" for="checkoutPhone">Mobile number</label>
-                  <input class="form-control" id="checkoutPhone" name="phone" type="tel" autocomplete="tel" required />
-                </div>
-                <div>
-                  <label class="field-label" for="checkoutEmail">Email for order updates and receipt <span class="optional-label">Optional</span></label>
-                  <input class="form-control" id="checkoutEmail" name="email" type="email" autocomplete="email" />
-                </div>
-                <div>
-                  <label class="field-label" for="checkoutAddress">Delivery address <span class="optional-label">Required for delivery</span></label>
-                  <textarea class="form-control" id="checkoutAddress" name="delivery_address" rows="2" placeholder="House, street, landmark and city"></textarea>
-                </div>
-                <div>
-                  <label class="field-label" for="checkoutNotes">Order notes <span class="optional-label">Optional</span></label>
-                  <textarea class="form-control" id="checkoutNotes" name="notes" rows="3" placeholder="Allergies or preparation requests"></textarea>
-                </div>
+        <div class="ao-layout">
+          <div class="ao-main">
+            <section class="ao-panel ao-tilt" aria-labelledby="cartHeading">
+              <div class="ao-panel-head">
+                <h2 id="cartHeading">Your items</h2>
+                <span id="summaryCount" class="ao-pill">0 items</span>
               </div>
+              <div id="checkoutItems" class="ao-lines"></div>
+            </section>
 
-              <fieldset class="payment-choice">
-                <legend>Payment</legend>
-                <label class="payment-option">
-                  <span>
-                    <strong id="paymentModeLabel">Payment configuration</strong>
-                    <small id="paymentModeHelp">Payment and pricing are not configured. This site will not charge you.</small>
-                  </span>
+            <section class="ao-panel" id="addonsPanel" aria-labelledby="addonsHeading" hidden>
+              <div class="ao-panel-head">
+                <div><h2 id="addonsHeading">Make it a feast</h2><p class="ao-sub">Extras from our kitchen. Tick to add, untick to drop.</p></div>
+              </div>
+              <ul id="addonList" class="ao-addons"></ul>
+            </section>
+
+            <section class="ao-panel" id="recommendedPanel" aria-labelledby="recoHeading" hidden>
+              <div class="ao-panel-head"><h2 id="recoHeading">Recommended for you</h2><div class="ao-rail-nav"><button type="button" data-rail="recoRail" data-dir="-1" aria-label="Scroll left">&#8592;</button><button type="button" data-rail="recoRail" data-dir="1" aria-label="Scroll right">&#8594;</button></div></div>
+              <div id="recoRail" class="ao-rail"></div>
+            </section>
+
+            <section class="ao-panel" id="topPanel" aria-labelledby="topHeading" hidden>
+              <div class="ao-panel-head"><h2 id="topHeading">Top on our menu</h2><div class="ao-rail-nav"><button type="button" data-rail="topRail" data-dir="-1" aria-label="Scroll left">&#8592;</button><button type="button" data-rail="topRail" data-dir="1" aria-label="Scroll right">&#8594;</button></div></div>
+              <div id="topRail" class="ao-rail"></div>
+            </section>
+
+            <section class="ao-panel" aria-labelledby="detailsHeading">
+              <div class="ao-panel-head"><h2 id="detailsHeading">Deliver to</h2><button type="button" class="ao-link" id="editDetailsBtn" aria-expanded="false" aria-controls="detailsForm">Edit</button></div>
+              <div id="detailsSummary" class="ao-deliver-card"></div>
+              <form id="checkoutForm" novalidate>
+                <div id="detailsForm" class="ao-fields d-none">
+                  <label class="ao-field"><span>Full name</span><input class="form-control" id="checkoutName" autocomplete="name" required /></label>
+                  <label class="ao-field"><span>Mobile number</span><input class="form-control" id="checkoutPhone" type="tel" autocomplete="tel" required /></label>
+                  <label class="ao-field"><span>Email for order updates</span><input class="form-control" id="checkoutEmail" type="email" autocomplete="email" /></label>
+                  <label class="ao-field ao-field-wide"><span>Delivery address</span><textarea class="form-control" id="checkoutAddress" rows="2" placeholder="Door no, street, area, city, PIN, landmark"></textarea></label>
+                </div>
+                <label class="ao-field ao-field-wide mt-3"><span>Cooking or delivery note <small>optional</small></span><textarea class="form-control" id="checkoutNotes" rows="2" maxlength="200" placeholder="Less spicy, extra chutney, call on arrival…"></textarea></label>
+
+                <div class="ao-pay" id="paymentInfo">
+                  <span class="ao-pay-icon" aria-hidden="true">₹</span>
+                  <span><strong id="paymentModeLabel">Pay the kitchen</strong><small id="paymentModeHelp">Cash or UPI when your food arrives. This site does not charge you.</small></span>
+                </div>
+
+                <div class="visually-hidden" aria-hidden="true">
+                  <label for="checkoutWebsite">Leave this field empty</label>
+                  <input id="checkoutWebsite" name="website_url" type="text" tabindex="-1" autocomplete="off" />
+                </div>
+                <label class="ao-check">
+                  <input type="checkbox" id="checkoutPolicyAccepted" required />
+                  <span class="ao-check-ui" aria-hidden="true"></span>
+                  <span>I agree to the <a href="/policies.html" target="_blank" rel="noopener">published policies</a>.</span>
                 </label>
-              </fieldset>
+              </form>
+            </section>
+          </div>
 
-              <div class="visually-hidden" aria-hidden="true">
-                <label for="checkoutWebsite">Leave this field empty</label>
-                <input id="checkoutWebsite" name="website_url" type="text" tabindex="-1" autocomplete="off" />
-              </div>
-              <div class="form-check mt-3">
-                <input class="form-check-input" type="checkbox" id="checkoutPolicyAccepted" required />
-                <label class="form-check-label" for="checkoutPolicyAccepted">
-                  I have read and agree to the <a href="/policies.html" target="_blank" rel="noopener">published policies</a>.
-                </label>
-              </div>
-              <button id="placeOrderButton" class="btn btn-primary checkout-submit" type="submit">Check order availability</button>
-              <p class="checkout-terms">An order request is not confirmed or charged until the business confirms its process.</p>
-            </form>
-          </section>
-
-          <aside class="order-summary" aria-labelledby="summaryHeading">
-            <div class="order-summary-heading">
-              <div>
-                <span class="section-kicker">Your selection</span>
-                <h2 id="summaryHeading">Order summary</h2>
-              </div>
-              <span id="summaryCount" class="summary-count">0 items</span>
+          <aside class="ao-summary" aria-labelledby="summaryHeading">
+            <div class="ao-summary-card ao-tilt">
+              <span class="ao-kicker">Bill details</span>
+              <h2 id="summaryHeading">Order summary</h2>
+              <div class="ao-sum-row"><span>Item total</span><strong id="checkoutSubtotal">₹0.00</strong></div>
+              <div class="ao-sum-row"><span id="gstLabel">GST (18%)</span><strong id="checkoutGst">₹0.00</strong></div>
+              <div class="ao-sum-row"><span>Delivery &amp; packing</span><strong id="checkoutFees">₹0.00</strong></div>
+              <div class="ao-sum-row ao-sum-total"><span>To pay</span><strong id="checkoutGrandTotal">₹0.00</strong></div>
+              <button id="placeOrderButton" class="ao-btn ao-btn-gold ao-btn-block" type="submit" form="checkoutForm"><span>Confirm checkout</span></button>
+              <p class="ao-fine">The kitchen accepts your order next. You can follow it live after you confirm.</p>
             </div>
-            <div id="checkoutItems" class="checkout-items"></div>
-            <div class="summary-total">
-              <span>Subtotal (before GST)</span>
-              <strong id="checkoutSubtotal">₹0.00</strong>
-            </div>
-            <div class="summary-total">
-              <span id="gstLabel">GST (18%)</span>
-              <strong id="checkoutGst">₹0.00</strong>
-            </div>
-            <div class="summary-total">
-              <span>Delivery and other fees</span>
-              <strong id="checkoutFees">₹0.00</strong>
-            </div>
-            <div class="summary-total">
-              <span>Total payable</span>
-              <strong id="checkoutGrandTotal">₹0.00</strong>
-            </div>
-            <p class="summary-note">GST is calculated at a fixed 18% on menu prices. Payment is not collected by this website.</p>
           </aside>
         </div>
+      </div>
 
-        <section id="orderSuccess" class="checkout-success d-none" aria-live="polite">
-          <span class="section-kicker">Order received</span>
-          <h2>Thank you. Your order is with the kitchen.</h2>
-          <p id="orderSuccessMessage" class="muted-copy"></p>
-          <div id="orderBill" class="order-bill d-none" aria-label="Your bill"></div>
-          <div class="d-flex gap-2 flex-wrap">
-            <a class="btn btn-primary" href="/menu.html">Return to menu</a>
-            <button id="printBill" type="button" class="btn btn-outline-primary d-none">Print bill</button>
-          </div>
-        </section>
+      <!-- Bill + live tracking, shown after Confirm checkout -->
+      <div class="container d-none" id="orderSuccess" aria-live="polite">
+        <div id="orderTracker"></div>
+        <div id="orderBill" class="ao-bill" aria-label="Your bill"></div>
+        <div class="ao-bill-actions">
+          <button id="printBill" type="button" class="ao-btn ao-btn-ghost">Print bill</button>
+          <a class="ao-btn ao-btn-ghost" href="/pages/my-orders.html">All my orders</a>
+          <a class="ao-btn ao-btn-gold" href="/menu.html">Order something else</a>
+        </div>
       </div>
     </main>
 
@@ -156,13 +145,13 @@
       </div>
     </footer>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/js/api.js"></script>
     <script src="/js/customer-theme.js"></script>
     <script src="/js/site.js"></script>
     <script src="/js/components.js"></script>
     <script src="/js/public-navigation.js"></script>
-    <script src="/js/menu.js"></script>
+    <script src="/js/cart.js"></script>
+    <script src="/js/order-tracker.js"></script>
     <script src="/js/checkout.js"></script>
   </body>
 </html>

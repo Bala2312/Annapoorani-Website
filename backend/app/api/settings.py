@@ -44,6 +44,7 @@ class SettingsUpdate(BaseModel):
     cutoff: str = Field(default="00:00", pattern=r"(?:[01]\d|2[0-3]):[0-5]\d")
     business_phone: str = Field(default="", max_length=30)
     business_email: str = Field(default="", max_length=255)
+    kitchen_address: str = Field(default="", max_length=300)
     gst_rate: float = Field(default=18, ge=0, le=100)
     delivery_fee: float = Field(default=0, ge=0)
     extra_fees: dict = Field(default_factory=dict)
@@ -65,6 +66,7 @@ def public_settings(db: Session = Depends(get_db)):
         "business_name": APP_NAME,
         "business_phone": saved.get("business_phone") or BUSINESS_PHONE or None,
         "business_email": saved.get("business_email") or BUSINESS_EMAIL or None,
+        "kitchen_address": saved.get("kitchen_address") or None,
         "order_confirmation_mode": saved.get("order_confirmation_mode") or ORDER_CONFIRMATION_MODE,
         "payment_mode": saved.get("payment_mode") or PAYMENT_MODE,
         "currency": BUSINESS_CURRENCY or None,

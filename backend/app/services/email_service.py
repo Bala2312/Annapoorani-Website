@@ -13,21 +13,46 @@ EMAIL_OTP_TTL_MINUTES = 10
 EMAIL_OTP_MAX_ATTEMPTS = 5
 
 
+def otp_email(code: str) -> tuple[str, str, str]:
+    """Subject, plain text and branded HTML for a sign-up verification code."""
+    subject = f"{code} is your Sri Annapoorani verification code"
+    text = (
+        f"Your Sri Annapoorani Veg Delight verification code is {code}.\n"
+        f"It expires in {EMAIL_OTP_TTL_MINUTES} minutes. If you did not ask for it, ignore this email."
+    )
+    html = f"""<!doctype html><html><body style="margin:0;background:#04301a;padding:32px 12px;font-family:Arial,Helvetica,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
+<table role="presentation" width="440" cellspacing="0" cellpadding="0" style="max-width:440px;background:#fbf6ea;border-radius:18px;overflow:hidden;border:2px solid #d4ae3b">
+<tr><td style="background:linear-gradient(135deg,#f1d65a,#d4ae3b);padding:22px 28px;color:#04301a">
+<div style="font-size:20px;font-weight:bold;letter-spacing:.5px">Sri Annapoorani Veg Delight</div>
+<div style="font-size:11px;letter-spacing:3px;margin-top:4px">TASTE OF HOME IN EVERY BITE</div></td></tr>
+<tr><td style="padding:28px;color:#0b4527">
+<p style="margin:0 0 14px;font-size:15px">Vanakkam! Use this code to verify your email and start ordering:</p>
+<div style="font-size:36px;font-weight:bold;letter-spacing:10px;color:#04301a;background:#fff;border:1px dashed #d4ae3b;border-radius:12px;text-align:center;padding:16px 0">{code}</div>
+<p style="margin:16px 0 0;font-size:13px;color:#8a6a12">It expires in {EMAIL_OTP_TTL_MINUTES} minutes. If you did not ask for it, you can ignore this email.</p>
+</td></tr></table></td></tr></table></body></html>"""
+    return subject, text, html
+
+
 class EmailService:
     @staticmethod
     def is_configured(worker_env=None) -> bool:
         if config.CLOUDFLARE_WORKERS:
-            return bool(
-                worker_env
-                and getattr(worker_env, "EMAIL", None)
-                and config.EMAIL_FROM
-            )
+            return EmailService._mailer(worker_env) is not None
         return bool(
             config.SMTP_HOST
             and config.SMTP_USERNAME
             and config.SMTP_PASSWORD
             and config.SMTP_FROM
         )
+
+    @staticmethod
+    def _mailer(worker_env):
+        """The service binding to the Gmail SMTP mailer Worker, if this deploy has one."""
+        mailer = getattr(worker_env, "MAILER", None) if worker_env is not None else None
+        if mailer is None or str(mailer) in {"undefined", "null"}:
+            return None
+        return mailer
 
     @staticmethod
     def is_configured_for_request(worker_env=None) -> bool:
@@ -47,22 +72,31 @@ class EmailService:
         worker_env=None,
     ) -> None:
         if config.CLOUDFLARE_WORKERS:
-            if not EmailService.is_configured(worker_env):
-                raise RuntimeError("Cloudflare Email Sending is not configured.")
+            mailer = EmailService._mailer(worker_env)
+            if mailer is None:
+                raise RuntimeError("The mailer Worker binding (MAILER) is not configured.")
+            import json
+
             from js import Object
             from pyodide.ffi import to_js
 
-            payload = {
-                "to": recipient,
-                "from": config.EMAIL_FROM,
-                "subject": subject,
-                "text": body,
-            }
+            payload = {"to": recipient, "subject": subject, "text": body}
             if html_body:
                 payload["html"] = html_body
-            await worker_env.EMAIL.send(
-                to_js(payload, dict_converter=Object.fromEntries)
+            response = await mailer.fetch(
+                "https://mailer.internal/send",
+                to_js(
+                    {
+                        "method": "POST",
+                        "headers": {"Content-Type": "application/json"},
+                        "body": json.dumps(payload),
+                    },
+                    dict_converter=Object.fromEntries,
+                ),
             )
+            if int(response.status) != 200:
+                detail = await response.text()
+                raise RuntimeError(f"Mailer refused the message ({response.status}): {str(detail)[:200]}")
             return
         EmailService.send_email(
             recipient=recipient,
@@ -76,7 +110,9 @@ class EmailService:
         if not EmailService.is_configured():
             raise RuntimeError("SMTP email delivery is not configured.")
         message = EmailMessage()
-        message["From"] = config.SMTP_FROM
+        from email.utils import formataddr
+
+        message["From"] = formataddr((config.EMAIL_FROM_NAME, config.SMTP_FROM))
         message["To"] = recipient
         message["Subject"] = subject
         message.set_content(body)
@@ -119,10 +155,12 @@ class EmailService:
             db.rollback()
             return {"status": "config_required", "message": "SMTP email delivery is not configured."}
         try:
+            subject, text, html = otp_email(code)
             await EmailService.send_email_async(
                 recipient=normalized,
-                subject="Your Annapoorani verification code",
-                body=f"Your Annapoorani verification code is {code}. It expires in 10 minutes.",
+                subject=subject,
+                body=text,
+                html_body=html,
                 worker_env=worker_env,
             )
         except Exception:
@@ -162,11 +200,8 @@ class EmailService:
             db.rollback()
             return {"status": "config_required", "message": "SMTP email delivery is not configured."}
         try:
-            EmailService.send_email(
-                recipient=normalized,
-                subject="Your Annapoorani verification code",
-                body=f"Your Annapoorani verification code is {code}. It expires in 10 minutes.",
-            )
+            subject, text, html = otp_email(code)
+            EmailService.send_email(recipient=normalized, subject=subject, body=text, html_body=html)
         except Exception:
             db.rollback()
             return {"status": "delivery_failed", "message": "Unable to deliver email OTP."}

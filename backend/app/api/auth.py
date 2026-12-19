@@ -79,7 +79,7 @@ class PasswordResetRequest(BaseModel):
 
 class PasswordResetConfirm(BaseModel):
     token: str = Field(..., min_length=32, max_length=256)
-    new_password: str = Field(..., min_length=12, max_length=128)
+    new_password: str = Field(..., min_length=6, max_length=128)
 
 
 class MFASetupRequest(BaseModel):
@@ -346,7 +346,8 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is inactive")
     response.headers["Cache-Control"] = "no-store"
-    if _is_admin(user) and (user.mfa_enabled or ADMIN_MFA_REQUIRED):
+    # Username + password is enough unless the deployment turns admin MFA back on.
+    if _is_admin(user) and ADMIN_MFA_REQUIRED:
         purpose = "admin_mfa_login" if user.mfa_enabled else "admin_mfa_enroll"
         challenge = _issue_admin_challenge(db, user, purpose)
         return {
@@ -424,7 +425,7 @@ def confirm_password_reset(
 ):
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
-    _validate_password(payload.new_password)
+    validate_customer_password(payload.new_password)
     token_hash = hashlib.sha256(payload.token.encode("utf-8")).hexdigest()
     _enforce_rate_limit(
         request,
@@ -447,6 +448,8 @@ def confirm_password_reset(
     user = db.get(User, reset.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=400, detail="This password reset link is invalid or expired.")
+    if not (user.role and user.role.name == Role.CUSTOMER.value):
+        _validate_password(payload.new_password)
     reset.consumed_at = now
     user.password_hash = hash_password(payload.new_password, db)
     user.token_version += 1
@@ -897,3 +900,192 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             "role": role.name,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Customer sign-up (owner's flow, Dec 2026)
+#   1. /customer/signup/start    email + mobile -> 6-digit code emailed
+#   2. /customer/signup/verify   code -> short-lived signup token
+#   3. /customer/signup/complete token + profile + address + username/password
+#      -> account created and signed in.
+# Only customers can create accounts here; staff and admins are provisioned.
+# ---------------------------------------------------------------------------
+SIGNUP_TOKEN_PURPOSE = "customer_signup"
+SIGNUP_TOKEN_SECONDS = 30 * 60
+CUSTOMER_PASSWORD_RULES = (
+    "Password must be at least 6 characters with an upper-case letter, a lower-case letter, "
+    "a number and a special character, and no spaces."
+)
+
+
+def validate_customer_password(password: str) -> None:
+    if (
+        len(password) < 6
+        or any(char.isspace() for char in password)
+        or not any(char.isupper() for char in password)
+        or not any(char.islower() for char in password)
+        or not any(char.isdigit() for char in password)
+        or not any(not char.isalnum() for char in password)
+    ):
+        raise HTTPException(status_code=422, detail=CUSTOMER_PASSWORD_RULES)
+
+
+class CustomerSignupStart(BaseModel):
+    email: EmailStr
+    mobile_number: str = Field(..., min_length=8, max_length=20)
+
+
+class CustomerSignupVerify(CustomerSignupStart):
+    otp: str = Field(..., min_length=4, max_length=12)
+
+
+class CustomerSignupComplete(BaseModel):
+    signup_token: str = Field(..., min_length=20, max_length=2000)
+    full_name: str = Field(..., min_length=2, max_length=150)
+    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(..., min_length=6, max_length=128)
+    confirm_password: str = Field(..., min_length=6, max_length=128)
+    alternate_phone: str = Field(default="", max_length=20)
+    address_label: str = Field(default="Home", max_length=50)
+    house_flat: str = Field(..., min_length=1, max_length=150)
+    street: str = Field(..., min_length=2, max_length=255)
+    area: str = Field(..., min_length=2, max_length=150)
+    city: str = Field(..., min_length=2, max_length=100)
+    pin_code: str = Field(..., pattern=r"^\d{6}$")
+    landmark: str = Field(default="", max_length=255)
+    delivery_instructions: str = Field(default="", max_length=500)
+    dietary_preferences: str = Field(default="", max_length=200)
+    allergy_notes: str = Field(default="", max_length=500)
+    spice_level: int = Field(default=2, ge=0, le=4)
+    order_email_notifications: bool = True
+
+
+def _signup_identity(payload: CustomerSignupStart) -> tuple[str, str]:
+    email = payload.email.lower().strip()
+    mobile = normalize_mobile_number(payload.mobile_number)
+    if not mobile or not 10 <= len(mobile.lstrip("+")) <= 13:
+        raise HTTPException(status_code=422, detail="Enter a valid mobile number.")
+    return email, mobile
+
+
+def _signup_conflicts(db: Session, email: str, mobile: str) -> None:
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=409, detail="This email already has an account. Please log in.")
+    if db.query(User).filter(User.mobile_number == mobile).first():
+        raise HTTPException(status_code=409, detail="This mobile number already has an account. Please log in.")
+
+
+@router.post("/customer/signup/start")
+async def customer_signup_start(payload: CustomerSignupStart, request: Request, db: Session = Depends(get_db)):
+    email, mobile = _signup_identity(payload)
+    _enforce_rate_limit(request, email, otp_ip_limiter, otp_phone_limiter)
+    _signup_conflicts(db, email, mobile)
+    result = await EmailService.send_otp_for_request(db, email, request.scope.get("env"))
+    status_name = result.get("status")
+    if status_name == "config_required":
+        raise HTTPException(status_code=503, detail="Email verification is not set up yet. Please try again later.")
+    if status_name == "cooldown":
+        raise HTTPException(status_code=429, detail="A code was just sent. Please wait a minute before asking again.")
+    if status_name == "delivery_failed":
+        raise HTTPException(status_code=503, detail="We could not send the email. Check the address and try again.")
+    return {"status": "sent", "email": email, "expires_in_minutes": 10}
+
+
+@router.post("/customer/signup/verify")
+def customer_signup_verify(payload: CustomerSignupVerify, request: Request, db: Session = Depends(get_db)):
+    email, mobile = _signup_identity(payload)
+    _enforce_rate_limit(request, email, otp_verify_ip_limiter, otp_verify_phone_limiter)
+    _signup_conflicts(db, email, mobile)
+    if not EmailService.verify_otp(db, email, payload.otp):
+        raise HTTPException(status_code=400, detail="That code is wrong or has expired.")
+    token = create_scoped_token(
+        json.dumps({"email": email, "mobile": mobile}, separators=(",", ":")),
+        SIGNUP_TOKEN_PURPOSE,
+        expires_delta=SIGNUP_TOKEN_SECONDS,
+    )
+    return {"status": "verified", "signup_token": token, "email": email, "mobile_number": mobile}
+
+
+@router.get("/customer/username-available")
+def customer_username_available(username: str, db: Session = Depends(get_db)):
+    name = username.strip()
+    if len(name) < 3:
+        return {"available": False}
+    return {"available": db.query(User).filter(User.username == name).first() is None}
+
+
+@router.post("/customer/signup/complete")
+def customer_signup_complete(
+    payload: CustomerSignupComplete,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    from app.models.customer_profile import CustomerAddress, CustomerProfile
+
+    subject = decode_scoped_token(payload.signup_token, SIGNUP_TOKEN_PURPOSE)
+    if not subject:
+        raise HTTPException(status_code=401, detail="Your verification expired. Please verify your email again.")
+    identity = json.loads(subject)
+    email, mobile = identity["email"], identity["mobile"]
+    if payload.password != payload.confirm_password:
+        raise HTTPException(status_code=422, detail="The two passwords do not match.")
+    validate_customer_password(payload.password)
+    _signup_conflicts(db, email, mobile)
+    username = payload.username.strip()
+    if db.query(User).filter(User.username == username).first():
+        raise HTTPException(status_code=409, detail="That username is taken. Try another one.")
+    _enforce_rate_limit(request, email, otp_verify_ip_limiter, otp_verify_phone_limiter)
+
+    role = db.query(RoleModel).filter(RoleModel.name == Role.CUSTOMER.value).first()
+    if not role:
+        role = RoleModel(name=Role.CUSTOMER.value, description="Public customer role")
+        db.add(role)
+        db.flush()
+    user = User(
+        username=username,
+        email=email,
+        mobile_number=mobile,
+        password_hash=hash_password(payload.password, db),
+        full_name=payload.full_name.strip(),
+        role_id=role.id,
+        is_active=True,
+        otp_verified=True,
+        otp_expires_at=None,
+    )
+    db.add(user)
+    db.flush()
+    spice = ["No spice", "Mild", "Medium", "Spicy", "Extra spicy"][payload.spice_level]
+    diet = ", ".join(part for part in [payload.dietary_preferences.strip(), f"Spice: {spice}"] if part)
+    communication = f"Alternate phone: {payload.alternate_phone.strip()}" if payload.alternate_phone.strip() else ""
+    profile = CustomerProfile(
+        user_id=user.id,
+        dietary_preferences=diet,
+        allergy_notes=payload.allergy_notes.strip(),
+        communication_preferences=communication,
+        order_email_notifications=payload.order_email_notifications,
+    )
+    db.add(profile)
+    db.flush()
+    db.add(
+        CustomerAddress(
+            user_id=user.id,
+            profile_id=profile.id,
+            label=payload.address_label.strip() or "Home",
+            house_flat=payload.house_flat.strip(),
+            street=payload.street.strip(),
+            area=payload.area.strip(),
+            city=payload.city.strip(),
+            pin_code=payload.pin_code.strip(),
+            landmark=payload.landmark.strip(),
+            delivery_instructions=payload.delivery_instructions.strip(),
+            is_default=True,
+        )
+    )
+    AuditService.write_log(
+        db, action="signup", entity_type="user", entity_id=user.id, actor_user_id=user.id,
+        details={"username": user.username, "flow": "email_otp"},
+    )
+    db.commit()
+    db.refresh(user)
+    return _issue_session(user, response, db)

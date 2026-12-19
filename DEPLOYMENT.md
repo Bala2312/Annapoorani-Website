@@ -151,3 +151,24 @@ Production must use a TLS `rediss://` URL. A Redis outage fails rate-limited aut
 - Production never creates a default admin. Create the first one with
   `.venv\Scripts\python.exe scripts\create_admin.py` (reads `DATABASE_URL`
   from `.env`; use `--env-file .env.local-dev` for the Neon dev branch).
+
+## Customer email (Gmail SMTP mailer Worker, Dec 2026)
+
+Sign-up codes and order emails are sent from `anulavanya2026@gmail.com` by a
+small private Worker in `mailer/` ("annapoorani-mailer"), which the API Worker
+reaches through the `MAILER` service binding. The Google app password is a
+Worker secret and is never written to a file:
+
+```
+npx wrangler secret put SMTP_PASSWORD --config mailer/wrangler.jsonc   # paste the 16-letter app password
+npx wrangler deploy --config mailer/wrangler.jsonc                      # deploy the mailer first
+npx wrangler deploy                                                     # then the API Worker (annapoorani-api)
+npx wrangler deploy --config edge/wrangler.jsonc                        # then the public site
+```
+
+Local runs (uvicorn) send through Gmail directly with `SMTP_HOST=smtp.gmail.com`,
+`SMTP_PORT=465`, `SMTP_USE_SSL=true`, `SMTP_USERNAME`/`SMTP_FROM` = the Gmail
+address and `SMTP_PASSWORD` = the app password, in a git-ignored `.env`.
+
+Admin MFA is off by default (`ADMIN_MFA_REQUIRED=false`): a correct username and
+password signs staff and admins straight in.

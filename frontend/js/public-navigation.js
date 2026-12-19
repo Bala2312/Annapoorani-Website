@@ -60,6 +60,19 @@ function updatePublicCartCount() {
   }
 }
 
+// Customers always meet the sign-up page first: the home page and checkout send
+// anyone who is not signed in to /signup.html (and back here afterwards).
+(function gateCustomerPages() {
+  const path = window.location.pathname.replace(/\/index(\.html)?$/, '/').replace(/\.html$/, '');
+  if (!['/', '/checkout'].includes(path)) return;
+  let user = null;
+  try { user = JSON.parse(localStorage.getItem('ck_user') || 'null'); } catch (error) { user = null; }
+  if (!user || !user.role) {
+    const next = path === '/' ? '' : `?next=${encodeURIComponent('/checkout.html')}`;
+    window.location.replace(`/signup.html${next}`);
+  }
+})();
+
 document.addEventListener('DOMContentLoaded', () => {
   const nav = document.querySelector('.public-nav');
   if (!nav) return;
@@ -94,11 +107,33 @@ document.addEventListener('DOMContentLoaded', () => {
     nav.appendChild(orders);
   }
 
-  if (!nav.querySelector('a[href="/pages/login.html"]') && profile.role !== 'customer') {
+  if (!nav.querySelector('a[href="/pages/login.html"]') && !profile.role) {
     const login = document.createElement('a');
-    login.href = '/pages/login.html';
-    login.textContent = 'Login';
+    login.href = '/signup.html';
+    login.textContent = 'Sign up / Log in';
     nav.appendChild(login);
+  }
+  nav.querySelectorAll('a[href="/pages/login.html"]').forEach((link) => {
+    if (profile.role && profile.role !== 'customer') {
+      link.href = '/pages/dashboard.html';
+      link.textContent = 'Kitchen';
+    } else if (profile.role === 'customer') {
+      link.remove();
+    } else {
+      link.href = '/signup.html';
+      link.textContent = 'Sign up / Log in';
+    }
+  });
+  if (profile.role === 'customer' && !nav.querySelector('[data-logout]')) {
+    const logout = document.createElement('a');
+    logout.href = '#';
+    logout.dataset.logout = 'true';
+    logout.textContent = 'Log out';
+    logout.addEventListener('click', (event) => {
+      event.preventDefault();
+      window.api.logoutCurrentUser();
+    });
+    nav.appendChild(logout);
   }
 
   let cart = nav.querySelector('.cart-indicator');
