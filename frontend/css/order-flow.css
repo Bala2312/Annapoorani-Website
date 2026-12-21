@@ -311,3 +311,12 @@ body.cx .ao-bill-table td, body.cx .ao-bill-meta { color: var(--ao-green); }
   .ao-addons li { flex-wrap: wrap; padding-bottom: 0.6rem; }
   .ao-addons li > .ao-stepper { margin-left: 2.6rem; }
 }
+
+/* Payment choice at checkout */
+.ao-paychoice { margin-top: 1rem; border: 0; padding: 0; }
+.ao-paychoice legend { font-size: 0.95rem; font-weight: 700; color: #fff6dc; margin-bottom: 0.4rem; }
+.ao-pay-option { cursor: pointer; margin-top: 0.55rem; position: relative; transition: border-color 0.2s, background 0.2s; }
+.ao-pay-option input { position: absolute; opacity: 0; pointer-events: none; }
+.ao-pay-option:has(input:checked) { border-color: #f1d65a; background: rgba(212, 174, 59, 0.22); box-shadow: 0 0 0 2px rgba(241, 214, 90, 0.35); }
+.ao-pay-option:has(input:focus-visible) { outline: 2px solid #f1d65a; outline-offset: 2px; }
+.ao-pay-option:has(input:checked)::after { content: "✓"; margin-left: auto; font-weight: 800; color: #f1d65a; }

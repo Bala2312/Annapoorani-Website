@@ -9,7 +9,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     orderingEnabled: false, placing: false, kitchenAddress: '',
     onlinePayment: false, pendingPayment: null,
   };
-  const buttonLabel = () => (state.onlinePayment ? 'Pay & place order' : 'Confirm checkout');
+  const payMethod = () => (document.querySelector('input[name="paymentMethod"]:checked') || {}).value || 'cash';
+  const buttonLabel = () => (payMethod() === 'online' ? 'Pay & place order' : 'Confirm checkout');
+  document.querySelectorAll('input[name="paymentMethod"]').forEach((input) => input.addEventListener('change', () => {
+    state.pendingPayment = null;
+    if (!state.placing) $('#placeOrderButton').querySelector('span').textContent = buttonLabel();
+  }));
   const year = $('#year');
   if (year) year.textContent = new Date().getFullYear();
 
@@ -214,12 +219,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.kitchenAddress = s.kitchen_address || '';
     state.onlinePayment = s.online_payment === true;
     if (state.onlinePayment) {
-      $('#paymentModeLabel').textContent = 'Pay online now';
-      $('#paymentModeHelp').textContent = 'UPI, cards, netbanking or wallets through Razorpay. Your order goes to the kitchen as soon as the payment succeeds.';
+      const online = document.querySelector('[data-pay-option="online"]');
+      online.classList.remove('d-none');
+      online.querySelector('input').checked = true;
       $('#placeOrderButton').querySelector('span').textContent = buttonLabel();
-    } else if (s.payment_mode === 'online') {
-      $('#paymentModeLabel').textContent = 'Pay online';
-      $('#paymentModeHelp').textContent = 'The kitchen will share payment details when it accepts your order.';
     }
   } else {
     showNotice('Ordering settings could not be loaded. Please refresh the page.');
@@ -267,7 +270,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.placing = true;
     button.disabled = true;
     button.classList.add('is-busy');
-    button.querySelector('span').textContent = state.onlinePayment ? 'Opening payment…' : 'Confirming…';
+    button.querySelector('span').textContent = payMethod() === 'online' ? 'Opening payment…' : 'Confirming…';
     if (state.pendingPayment) {
       await collectPayment(state.pendingPayment);
       return;
@@ -296,6 +299,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           notes: ['Order request submitted via website.', note ? `Customer note: ${note}` : ''].filter(Boolean).join(' | '),
           delivery_address: address,
           policy_accepted: true,
+          payment_method: payMethod(),
           items: cart.map((item) => ({ dish_id: Number(item.dishId), quantity: Number(item.quantity), notes: '' })),
         }),
       });

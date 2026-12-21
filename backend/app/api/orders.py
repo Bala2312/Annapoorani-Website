@@ -80,6 +80,8 @@ class PublicOrderCreateRequest(BaseModel):
     items: List[OrderItemInput] = Field(min_length=1, max_length=50)
     delivery_address: str = Field(default="", max_length=1000)
     policy_accepted: bool = False
+    # How the customer pays: cash or UPI to the delivery person, or online now (Razorpay).
+    payment_method: str = Field(default="cash", pattern=r"^(cash|upi|online)$")
 
 
 class OrderItemRequest(BaseModel):
@@ -249,7 +251,12 @@ def create_public_order(
         order.gst_rate_percent = gst_rate
         order.delivery_fee = delivery_fee
         order.other_fees = other_fees
-        pay_online = saved.get("payment_mode", PAYMENT_MODE) == "online" and razorpay_configured()
+        online_available = saved.get("payment_mode", PAYMENT_MODE) == "online" and razorpay_configured()
+        if payload.payment_method == "online" and not online_available:
+            raise ValueError("Online payment is not available right now. Please choose cash or UPI.")
+        pay_online = payload.payment_method == "online"
+        if not pay_online:
+            order.payment_provider = payload.payment_method  # "cash" or "upi", collected on delivery
         if pay_online:
             # Not an order for the kitchen until Razorpay confirms the payment.
             order.status = payment_service.PENDING_STATUS
@@ -283,6 +290,7 @@ def _public_bill(order: Order) -> dict:
         "order_id": order.id,
         "placed_at": order.placed_at.isoformat() if order.placed_at else None,
         "payment_status": order.payment_status,
+        "payment_provider": order.payment_provider,
         "customer_name": order.customer_name,
         "customer_phone": order.customer_phone,
         "customer_email": order.customer_email,

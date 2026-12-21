@@ -52,10 +52,11 @@ def _setup(db, client, payment_mode="online"):
     return headers, opened.json()["menu_id"], dish.id
 
 
-def _place(client, menu_id, dish_id):
+def _place(client, menu_id, dish_id, method="online"):
     return client.post("/api/orders/public", json={
         "daily_menu_id": menu_id, "customer_name": "Pay Customer", "customer_phone": "+919876500000",
         "delivery_address": "5 Lake Road", "items": [{"dish_id": dish_id, "quantity": 2}], "policy_accepted": True,
+        "payment_method": method,
     })
 
 
@@ -129,8 +130,19 @@ def test_unpaid_orders_expire_and_manual_mode_unchanged(db, client, razorpay):
     assert order.status == "cancelled"
 
 
-def test_manual_payment_mode_places_order_directly(db, client, razorpay):
+def test_manual_payment_mode_offers_cash_and_upi_only(db, client, razorpay):
     headers, menu_id, dish_id = _setup(db, client, payment_mode="manual")
-    body = _place(client, menu_id, dish_id).json()
+    assert client.get("/api/settings/public").json()["online_payment"] is False
+    assert _place(client, menu_id, dish_id, "online").status_code == 409
+    body = _place(client, menu_id, dish_id, "upi").json()
     assert body["payment_required"] is False and body["status"] == "placed"
-    assert len(client.get(f"/api/orders/service/{menu_id}", headers=headers).json()["orders"]) == 1
+    assert body["bill"]["payment_provider"] == "upi"
+    orders = client.get(f"/api/orders/service/{menu_id}", headers=headers).json()["orders"]
+    assert [(o["payment_provider"], o["payment_status"]) for o in orders] == [("upi", "unpaid")]
+
+
+def test_cash_still_allowed_when_online_is_on(db, client, razorpay):
+    headers, menu_id, dish_id = _setup(db, client)
+    body = _place(client, menu_id, dish_id, "cash").json()
+    assert body["payment_required"] is False and body["status"] == "placed"
+    assert body["bill"]["payment_provider"] == "cash"

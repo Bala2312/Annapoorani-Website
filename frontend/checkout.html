@@ -86,10 +86,24 @@
                 </div>
                 <label class="ao-field ao-field-wide mt-3"><span>Cooking or delivery note <small>optional</small></span><textarea class="form-control" id="checkoutNotes" rows="2" maxlength="200" placeholder="Less spicy, extra chutney, call on arrival…"></textarea></label>
 
-                <div class="ao-pay" id="paymentInfo">
-                  <span class="ao-pay-icon" aria-hidden="true">₹</span>
-                  <span><strong id="paymentModeLabel">Pay the kitchen</strong><small id="paymentModeHelp">Cash or UPI when your food arrives. This site does not charge you.</small></span>
-                </div>
+                <fieldset class="ao-paychoice" id="paymentChoice">
+                  <legend>How will you pay?</legend>
+                  <label class="ao-pay ao-pay-option d-none" data-pay-option="online">
+                    <input type="radio" name="paymentMethod" value="online" />
+                    <span class="ao-pay-icon" aria-hidden="true">⚡</span>
+                    <span><strong>Pay online now</strong><small>UPI, cards, netbanking or wallets through Razorpay. The kitchen gets your order as soon as you pay.</small></span>
+                  </label>
+                  <label class="ao-pay ao-pay-option" data-pay-option="upi">
+                    <input type="radio" name="paymentMethod" value="upi" />
+                    <span class="ao-pay-icon" aria-hidden="true">₹</span>
+                    <span><strong>UPI on delivery</strong><small>Scan and pay by UPI when your food arrives.</small></span>
+                  </label>
+                  <label class="ao-pay ao-pay-option" data-pay-option="cash">
+                    <input type="radio" name="paymentMethod" value="cash" checked />
+                    <span class="ao-pay-icon" aria-hidden="true">💵</span>
+                    <span><strong>Cash on delivery</strong><small>Pay cash to the delivery person.</small></span>
+                  </label>
+                </fieldset>
 
                 <div class="visually-hidden" aria-hidden="true">
                   <label for="checkoutWebsite">Leave this field empty</label>

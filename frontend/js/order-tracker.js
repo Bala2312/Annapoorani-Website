@@ -42,6 +42,12 @@
     </section>`;
   }
 
+  function paymentText(order) {
+    if (order.payment_status === 'paid') return order.payment_provider === 'razorpay' ? 'paid online' : 'paid';
+    if (order.payment_provider === 'upi') return 'UPI on delivery';
+    if (order.payment_provider === 'razorpay') return 'online payment pending';
+    return 'cash on delivery';
+  }
   function billHtml(bill) {
     const placed = bill.placed_at ? new Date(bill.placed_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
     return `
@@ -54,7 +60,7 @@
           </div>
           <span class="ao-bill-no"><small>Order</small>#${Number(bill.order_id)}</span>
         </header>
-        <div class="ao-bill-meta"><span>${esc(placed)}</span><span>Payment: ${bill.payment_status === 'paid' ? 'paid online' : 'pay the kitchen'}</span></div>
+        <div class="ao-bill-meta"><span>${esc(placed)}</span><span>Payment: ${esc(paymentText(bill))}</span></div>
         <div class="ao-bill-cols">
           <section>
             <h4>Delivering to</h4>

@@ -209,6 +209,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             <div class="order-detail-badges">
               <span class="badge bg-secondary">${escapeHtml(String(order.status).replaceAll('_', ' '))}</span>
               ${order.payment_status ? `<span class="badge ${order.payment_status === 'paid' ? 'bg-success' : 'bg-warning text-dark'}">${escapeHtml(order.payment_status)}</span>` : ''}
+              ${order.payment_provider ? `<span class="badge bg-light text-dark border">${escapeHtml(({ cash: 'Cash on delivery', upi: 'UPI on delivery', razorpay: 'Online (Razorpay)', manual: 'Pay on delivery' })[order.payment_provider] || order.payment_provider)}</span>` : ''}
             </div>
           </div>
           <div class="order-detail-grid">
@@ -324,7 +325,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               method: 'POST',
               body: JSON.stringify({
                 payment_status: orderListEl.querySelector(`[data-payment-status="${orderId}"]`).value,
-                payment_provider: 'manual',
+                payment_provider: (lastLoadedOrders.find((o) => String(o.id) === String(orderId)) || {}).payment_provider || 'manual',
                 payment_reference: orderListEl.querySelector(`[data-payment-reference="${orderId}"]`).value.trim(),
               }),
             });
