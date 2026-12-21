@@ -171,7 +171,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderItems();
   const loads = await Promise.allSettled([
     window.api.apiRequest('/auth/session'),
-    window.api.apiRequest('/settings/public'),
+    window.api.apiRequest(`/settings/public?fresh=${Date.now()}`),
     cartApi.menu(true),
     window.api.apiRequest('/menu/top'),
   ]);
@@ -220,6 +220,22 @@ document.addEventListener('DOMContentLoaded', async () => {
   state.menu = menu.status === 'fulfilled' ? menu.value : [];
   state.top = top.status === 'fulfilled' ? top.value.top || [] : [];
   renderItems();
+
+  // While the kitchen is closed, keep checking so the page unlocks by itself
+  // the moment the kitchen presses "Open service" (no reload needed).
+  let opened = false;
+  window.api.livePoll(async () => {
+    if (opened || state.placing || !$('#orderSuccess').classList.contains('d-none')) return;
+    if (state.orderingEnabled && menuIsOpen()) return;
+    const [freshSettings, freshMenu] = await Promise.all([
+      window.api.apiRequest(`/settings/public?fresh=${Date.now()}`),
+      cartApi.menu(true),
+    ]);
+    state.orderingEnabled = freshSettings.public_ordering_enabled === true;
+    state.menu = freshMenu;
+    if (state.orderingEnabled && menuIsOpen()) opened = true;
+    renderItems();
+  }, 15000);
 
   // ---------- confirm checkout ----------
   $('#checkoutForm').addEventListener('submit', async (event) => {

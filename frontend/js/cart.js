@@ -52,7 +52,7 @@
 
   function menu(force = false) {
     if (!menuPromise || force) {
-      menuPromise = window.api.apiRequest('/menu/today').then((data) => data.menu || []).catch(() => []);
+      menuPromise = window.api.apiRequest(force ? `/menu/today?fresh=${Date.now()}` : '/menu/today').then((data) => data.menu || []).catch(() => []);
     }
     return menuPromise;
   }

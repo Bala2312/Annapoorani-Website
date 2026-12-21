@@ -89,15 +89,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
+    const basis = data.status === 'ok'
+      ? 'SOPs × locked orders, corrected by chef-log history'
+      : 'SOPs × locked orders (no chef-log history yet, so no correction)';
     ingredientPredictionEl.innerHTML = `
       <div class="alert alert-info">
-        <h6 class="mb-2">Ingredient pull list · ${escapeHtml(data.status || 'baseline')}</h6>
+        <h6 class="mb-2">Ingredient pull list · ${escapeHtml(basis)}</h6>
         <div class="table-responsive">
           <table class="table table-sm mb-1">
-            <thead><tr><th>Ingredient</th><th>Predicted</th><th>In stock</th><th>Use</th><th>Shortage</th></tr></thead>
+            <thead><tr><th>Ingredient</th><th>SOP need</th><th>Predicted</th><th>In stock</th><th>Use</th><th>Shortage</th></tr></thead>
             <tbody>${predictions.map((item) => `
               <tr>
                 <td>${escapeHtml(item.ingredient_name)} <small>${escapeHtml(item.unit)}</small></td>
+                <td>${Number(item.baseline_quantity).toFixed(2)}</td>
                 <td>${Number(item.predicted_quantity).toFixed(2)}</td>
                 <td>${Number(item.available_quantity).toFixed(2)}</td>
                 <td>${Number(item.recommended_use_quantity).toFixed(2)}</td>
@@ -119,7 +123,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         selectedMenuDishIds = new Set(currentSelections);
       }
 
-      const menuData = await window.api.apiRequest('/menu/today');
+      // Bypass the short public cache: the kitchen must see its own change at once.
+      const menuData = await window.api.apiRequest(`/menu/today?fresh=${Date.now()}`);
       const menus = menuData.menu || [];
       const nextMenu = menus.length ? {
         ...menus[0],
@@ -582,11 +587,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     openServiceBtn.disabled = true;
     try {
-      await window.api.apiRequest('/menu/open', {
+      const opened = await window.api.apiRequest('/menu/open', {
         method: 'POST',
         body: JSON.stringify({ menu_items: menuItems, meal_service: 'lunch' })
       });
-      window.ui.showToast('Service is open for customer orders.', 'success');
+      const online = opened && opened.online_ordering;
+      if (online && online.enabled === false) {
+        window.ui.showToast(`Service opened, but customers cannot order online yet: ${online.reason || 'check Settings.'}`, 'warning');
+      } else {
+        window.ui.showToast('Service is open. Customers can now order these dishes at the prices you set.', 'success');
+      }
       loadedMenuId = null;
       await loadOrders();
     } catch (error) {

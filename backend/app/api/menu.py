@@ -5,7 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+import json
+from datetime import datetime, timezone
+
+from app.core.config import PUBLIC_ORDERING_ENABLED, public_ordering_is_enabled
 from app.core.security import require_permission
+from app.models.business_config import BusinessSetting
 from app.db.session import get_db
 from app.services.menu_service import MenuService
 from app.models.order import Order
@@ -75,9 +80,51 @@ def top_dishes(db: Session = Depends(get_db)):
 def open_menu(payload: OpenMenuRequest, db: Session = Depends(get_db), _: object = Depends(require_permission("menu"))):
     try:
         dish_ids, prices = payload.selected_items()
-        return MenuService.open_menu(db, dish_ids, payload.meal_service, payload.service_date, prices)
+        result = MenuService.open_menu(db, dish_ids, payload.meal_service, payload.service_date, prices)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    result["online_ordering"] = _switch_on_online_ordering(db)
+    return result
+
+
+def _switch_on_online_ordering(db: Session) -> dict:
+    """Opening a service means customers may order: turn the Settings switch on.
+
+    The Settings page keeps its own switch (to pause online orders without
+    closing the kitchen), but Bala expects "Open service" alone to let
+    customers order. Deployment rules still apply: production needs manual
+    payment and manual confirmation, and PUBLIC_ORDERING_ENABLED must be true.
+    """
+    row = db.query(BusinessSetting).filter(BusinessSetting.key == "operational").first()
+    try:
+        saved = json.loads(row.value) if row else {}
+    except json.JSONDecodeError:
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+    if public_ordering_is_enabled(saved):
+        return {"enabled": True, "changed": False}
+    if not PUBLIC_ORDERING_ENABLED:
+        return {
+            "enabled": False,
+            "changed": False,
+            "reason": "Online orders are turned off in the deployment configuration (PUBLIC_ORDERING_ENABLED).",
+        }
+    candidate = {**saved, "public_ordering_enabled": True}
+    if not public_ordering_is_enabled(candidate):
+        return {
+            "enabled": False,
+            "changed": False,
+            "reason": "Online orders need manual payment and manual order confirmation in Settings.",
+        }
+    value = json.dumps(candidate, sort_keys=True)
+    if row is None:
+        db.add(BusinessSetting(key="operational", value=value))
+    else:
+        row.value = value
+        row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"enabled": True, "changed": True}
 
 
 @router.put("/dish/{dish_id}/price")

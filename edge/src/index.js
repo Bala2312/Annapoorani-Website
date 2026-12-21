@@ -16,6 +16,28 @@ const PUBLIC_CACHE = [
   [/^\/api\/sop\/images\/dish-\d+-[a-f0-9]{32}\.(?:jpg|png|webp)$/, 86400],
 ];
 
+// Writes that change what the cached public answers say. After one of these
+// succeeds, the cached copies are dropped so the customer sees the change on
+// the next request instead of up to a minute later.
+const PUBLIC_DATA_WRITES = [
+  /^\/api\/menu\//,
+  /^\/api\/settings\//,
+  /^\/api\/orders\/(?:lock|unlock|public)$/,
+  /^\/api\/sop\//,
+  /^\/api\/policies/,
+];
+const PURGE_ON_WRITE = ["/api/menu/today", "/api/menu/top", "/api/settings/public", "/api/policies"];
+
+function changesPublicData(request, url) {
+  if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return false;
+  return PUBLIC_DATA_WRITES.some((pattern) => pattern.test(url.pathname));
+}
+
+async function purgePublicCache(url) {
+  const cache = caches.default;
+  await Promise.all(PURGE_ON_WRITE.map((path) => cache.delete(new Request(new URL(path, url).toString(), { method: "GET" }))));
+}
+
 function cacheSeconds(request, url) {
   if (request.method !== "GET" || url.search) return 0;
   for (const [pattern, seconds] of PUBLIC_CACHE) {
@@ -24,24 +46,36 @@ function cacheSeconds(request, url) {
   return 0;
 }
 
+function forBrowser(response) {
+  const out = new Response(response.body, response);
+  out.headers.set("Cache-Control", "no-cache");
+  return out;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const ttl = cacheSeconds(request, url);
-    if (!ttl) return env.API.fetch(request);
+    if (!ttl) {
+      const response = await env.API.fetch(request);
+      if (response.ok && changesPublicData(request, url)) ctx.waitUntil(purgePublicCache(url));
+      return response;
+    }
 
     const cache = caches.default;
     // Key on the URL only: these answers are the same for every visitor.
     const key = new Request(url.toString(), { method: "GET" });
     const hit = await cache.match(key);
-    if (hit) return hit;
+    if (hit) return forBrowser(hit);
 
     const response = await env.API.fetch(request);
     if (response.status !== 200 || response.headers.has("Set-Cookie")) return response;
 
+    // Only Cloudflare keeps the copy (s-maxage); browsers always ask again,
+    // so a purge after an admin change reaches customers at once.
     const stored = new Response(response.body, response);
-    stored.headers.set("Cache-Control", `public, max-age=${ttl}`);
+    stored.headers.set("Cache-Control", `public, max-age=0, s-maxage=${ttl}`);
     ctx.waitUntil(cache.put(key, stored.clone()));
-    return stored;
+    return forBrowser(stored);
   },
 };
