@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const orderStatusEl = document.querySelector('#orderStatus');
   const lockOrdersBtn = document.querySelector('#lockOrders');
   const predictIngredientsBtn = document.querySelector('#predictIngredients');
+  const reopenServiceBtn = document.querySelector('#reopenService');
   const menuDishListEl = document.querySelector('#menuDishList');
   const menuStatusEl = document.querySelector('#menuStatus');
   const openServiceBtn = document.querySelector('#openService');
@@ -157,6 +158,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         openServiceBtn.disabled = !menuDishListEl.querySelector('.menu-dish-option:checked');
         lockOrdersBtn.disabled = true;
         predictIngredientsBtn.style.display = 'none';
+        if (reopenServiceBtn) reopenServiceBtn.style.display = 'none';
         orderForm.querySelectorAll('input, select, textarea, button').forEach((control) => { control.disabled = true; });
         return;
       }
@@ -172,6 +174,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       lockOrdersBtn.disabled = activeMenu.status === 'locked';
       lockOrdersBtn.textContent = activeMenu.status === 'locked' ? 'Locked' : 'Lock Service';
       predictIngredientsBtn.style.display = activeMenu.status === 'locked' ? 'inline-block' : 'none';
+      if (reopenServiceBtn) reopenServiceBtn.style.display = activeMenu.status === 'locked' ? 'inline-block' : 'none';
 
       const ordersData = await window.api.apiRequest(`/orders/service/${activeMenu.menu_id}`);
       const orders = ordersData.orders || [];
@@ -635,6 +638,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   openServiceBtn.addEventListener('click', openService);
+  if (reopenServiceBtn) {
+    reopenServiceBtn.addEventListener('click', async () => {
+      if (!activeMenu || activeMenu.status !== 'locked') return;
+      if (!confirm('Reopen this service? Customers will be able to order again.')) return;
+      try {
+        await window.api.apiRequest('/orders/unlock', {
+          method: 'POST',
+          body: JSON.stringify({ daily_menu_id: activeMenu.menu_id })
+        });
+        window.ui.showToast('Service reopened. You can change dishes and prices, then press Open service.', 'success');
+        ingredientPredictionEl.innerHTML = '';
+        loadedMenuId = null;
+        await loadOrders();
+      } catch (error) {
+        window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to reopen the service.'), 'error');
+      }
+    });
+  }
   lockOrdersBtn.addEventListener('click', lockOrders);
   menuDishListEl.addEventListener('change', (event) => {
     if (!event.target.classList.contains('menu-dish-option')) return;
