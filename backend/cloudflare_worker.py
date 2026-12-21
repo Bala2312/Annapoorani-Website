@@ -50,6 +50,7 @@ from app.db.session import SessionLocal  # noqa: E402
 from app.services.order_notification_service import (  # noqa: E402
     dispatch_due_order_notifications_cloudflare,
 )
+from app.services.payment_service import expire_unpaid_orders  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.orm import configure_mappers  # noqa: E402
 
@@ -126,7 +127,7 @@ class Default(WorkerEntrypoint):
         token = bind_hyperdrive(self.env.HYPERDRIVE)
         try:
             response = await asgi.fetch(_app, request, self.env, self.ctx)
-            if str(request.method).upper() == "POST" and path.startswith("/api/orders"):
+            if str(request.method).upper() == "POST" and path.startswith(("/api/orders", "/api/payments")):
                 # Send order emails/SMS right away instead of waiting for the cron.
                 await _dispatch_order_notifications(self.env)
             return response
@@ -149,6 +150,7 @@ class Default(WorkerEntrypoint):
                     )
                 )
                 db.commit()
+                expire_unpaid_orders(db)
                 await dispatch_due_order_notifications_cloudflare(db, env)
             finally:
                 db.close()

@@ -22,6 +22,10 @@
       return `<section class="ot ot-cancelled" data-order="${Number(order.id)}"><div class="ot-head"><span class="ot-id">Order #${Number(order.id)}</span></div>
         <h3 class="ot-line">This order was cancelled.</h3><p class="ot-sub">If you paid, the kitchen will arrange your refund.</p></section>`;
     }
+    if (order.status === 'payment_pending') {
+      return `<section class="ot ot-cancelled" data-order="${Number(order.id)}"><div class="ot-head"><span class="ot-id">Order #${Number(order.id)}</span></div>
+        <h3 class="ot-line">Waiting for your online payment.</h3><p class="ot-sub">The kitchen gets this order once the payment succeeds. Unpaid orders are dropped after 30 minutes.</p></section>`;
+    }
     const stage = stageOf(order.status);
     const info = STAGES[stage];
     return `<section class="ot ot-stage-${stage}" data-order="${Number(order.id)}">
@@ -50,7 +54,7 @@
           </div>
           <span class="ao-bill-no"><small>Order</small>#${Number(bill.order_id)}</span>
         </header>
-        <div class="ao-bill-meta"><span>${esc(placed)}</span><span>Payment: pay the kitchen</span></div>
+        <div class="ao-bill-meta"><span>${esc(placed)}</span><span>Payment: ${bill.payment_status === 'paid' ? 'paid online' : 'pay the kitchen'}</span></div>
         <div class="ao-bill-cols">
           <section>
             <h4>Delivering to</h4>

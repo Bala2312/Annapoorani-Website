@@ -7,7 +7,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   const state = {
     gstRate: 0.18, deliveryFee: 0, extraFees: {}, menu: [], top: [], favorites: [],
     orderingEnabled: false, placing: false, kitchenAddress: '',
+    onlinePayment: false, pendingPayment: null,
   };
+  const buttonLabel = () => (state.onlinePayment ? 'Pay & place order' : 'Confirm checkout');
   const year = $('#year');
   if (year) year.textContent = new Date().getFullYear();
 
@@ -210,7 +212,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.deliveryFee = Number(s.delivery_fee || 0);
     state.extraFees = s.extra_fees || {};
     state.kitchenAddress = s.kitchen_address || '';
-    if (s.payment_mode === 'online') {
+    state.onlinePayment = s.online_payment === true;
+    if (state.onlinePayment) {
+      $('#paymentModeLabel').textContent = 'Pay online now';
+      $('#paymentModeHelp').textContent = 'UPI, cards, netbanking or wallets through Razorpay. Your order goes to the kitchen as soon as the payment succeeds.';
+      $('#placeOrderButton').querySelector('span').textContent = buttonLabel();
+    } else if (s.payment_mode === 'online') {
       $('#paymentModeLabel').textContent = 'Pay online';
       $('#paymentModeHelp').textContent = 'The kitchen will share payment details when it accepts your order.';
     }
@@ -260,7 +267,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.placing = true;
     button.disabled = true;
     button.classList.add('is-busy');
-    button.querySelector('span').textContent = 'Confirming…';
+    button.querySelector('span').textContent = state.onlinePayment ? 'Opening payment…' : 'Confirming…';
+    if (state.pendingPayment) {
+      await collectPayment(state.pendingPayment);
+      return;
+    }
     try {
       const fresh = await cartApi.menu(true);
       const active = fresh.find((item) => item.status === 'published');
@@ -288,17 +299,100 @@ document.addEventListener('DOMContentLoaded', async () => {
           items: cart.map((item) => ({ dish_id: Number(item.dishId), quantity: Number(item.quantity), notes: '' })),
         }),
       });
+      if (result.payment_required) {
+        state.pendingPayment = { orderId: result.order_id, payToken: result.pay_token };
+        await collectPayment(state.pendingPayment);
+        return;
+      }
       localStorage.removeItem('annapooraniCart');
       cartApi.save([]);
       showSuccess(result);
     } catch (error) {
-      showNotice(window.ui.sanitizeUserError(error, 'Unable to place the order. Please try again.'));
-      state.placing = false;
-      button.classList.remove('is-busy');
-      button.querySelector('span').textContent = 'Confirm checkout';
-      renderItems();
+      resetButton(window.ui.sanitizeUserError(error, 'Unable to place the order. Please try again.'));
     }
   });
+
+  function resetButton(message) {
+    const button = $('#placeOrderButton');
+    state.placing = false;
+    button.classList.remove('is-busy');
+    button.querySelector('span').textContent = state.pendingPayment ? 'Try payment again' : buttonLabel();
+    renderTotals();
+    if (message) showNotice(message);
+  }
+
+  // A changed cart needs a fresh order (the unpaid one simply expires).
+  window.addEventListener('cart:changed', () => { state.pendingPayment = null; });
+
+  // ---------- Razorpay ----------
+  let razorpayLoading = null;
+  function loadRazorpay() {
+    if (window.Razorpay) return Promise.resolve();
+    if (!razorpayLoading) {
+      razorpayLoading = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        script.onload = () => resolve();
+        script.onerror = () => { razorpayLoading = null; reject(new Error('Could not load the payment window. Check your internet and try again.')); };
+        document.head.appendChild(script);
+      });
+    }
+    return razorpayLoading;
+  }
+
+  async function collectPayment(pending) {
+    try {
+      const [details] = await Promise.all([
+        window.api.apiRequest('/payments/razorpay/order', {
+          method: 'POST',
+          body: JSON.stringify({ order_id: pending.orderId, pay_token: pending.payToken }),
+        }),
+        loadRazorpay(),
+      ]);
+      const outcome = await new Promise((resolve) => {
+        const checkout = new window.Razorpay({
+          key: details.key_id,
+          order_id: details.razorpay_order_id,
+          amount: details.amount,
+          currency: details.currency,
+          name: 'Sri Annapoorani Veg Delight',
+          description: `Order #${details.order_id}`,
+          image: `${window.location.origin}/logo.jpg`,
+          prefill: { name: details.name, email: details.email, contact: details.contact },
+          notes: { order_id: String(details.order_id) },
+          theme: { color: '#0b4527' },
+          handler: (response) => resolve({ paid: true, response }),
+          modal: { ondismiss: () => resolve({ paid: false }) },
+        });
+        checkout.on('payment.failed', (failure) => {
+          const reason = failure && failure.error && failure.error.description;
+          showNotice(`Payment failed${reason ? `: ${reason}` : ''}. You can try again.`);
+        });
+        checkout.open();
+      });
+      if (!outcome.paid) {
+        resetButton('Payment was not completed. Your order is saved for 30 minutes; press "Try payment again" to pay.');
+        return;
+      }
+      $('#placeOrderButton').querySelector('span').textContent = 'Confirming payment…';
+      const verified = await window.api.apiRequest('/payments/razorpay/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          order_id: pending.orderId,
+          pay_token: pending.payToken,
+          razorpay_order_id: outcome.response.razorpay_order_id,
+          razorpay_payment_id: outcome.response.razorpay_payment_id,
+          razorpay_signature: outcome.response.razorpay_signature,
+        }),
+      });
+      state.pendingPayment = null;
+      localStorage.removeItem('annapooraniCart');
+      cartApi.save([]);
+      showSuccess({ order_id: verified.order_id, status: verified.status, bill: { ...verified.bill, payment_status: 'paid' } });
+    } catch (error) {
+      resetButton(window.ui.sanitizeUserError(error, 'The payment could not be started. Please try again.'));
+    }
+  }
 
   function showSuccess(result) {
     const bill = { kitchen_address: state.kitchenAddress, ...result.bill };

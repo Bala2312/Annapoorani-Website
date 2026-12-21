@@ -22,6 +22,7 @@ from app.core.config import (
     PAYMENT_MODE,
     PUBLIC_ORDERING_ENABLED,
     public_ordering_is_enabled,
+    razorpay_configured,
     SERVICE_DAY_CUTOFF,
     SMS_CONFIGURED,
     SMS_PROVIDER,
@@ -69,6 +70,7 @@ def public_settings(db: Session = Depends(get_db)):
         "kitchen_address": saved.get("kitchen_address") or None,
         "order_confirmation_mode": saved.get("order_confirmation_mode") or ORDER_CONFIRMATION_MODE,
         "payment_mode": saved.get("payment_mode") or PAYMENT_MODE,
+        "online_payment": (saved.get("payment_mode") or PAYMENT_MODE) == "online" and razorpay_configured(),
         "currency": BUSINESS_CURRENCY or None,
         "gst_rate": float(saved.get("gst_rate", 18)),
         "delivery_fee": float(saved.get("delivery_fee", 0)),
@@ -95,7 +97,7 @@ def update_operational_settings(
     if payload.public_ordering_enabled and not public_ordering_is_enabled(value):
         raise HTTPException(
             status_code=409,
-            detail="Production ordering requires manual payment collection and manual order confirmation.",
+            detail="Production ordering needs manual order confirmation, and payment set to Manual or to Online with Razorpay keys configured.",
         )
     if row is None:
         row = BusinessSetting(key=key, value=json.dumps(value, sort_keys=True))

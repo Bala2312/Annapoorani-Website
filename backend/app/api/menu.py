@@ -67,7 +67,7 @@ def top_dishes(db: Session = Depends(get_db)):
         db.query(OrderItem.dish_id, Dish.name, func.sum(OrderItem.quantity).label("qty"))
         .join(Order, Order.id == OrderItem.order_id)
         .join(Dish, Dish.id == OrderItem.dish_id)
-        .filter(Order.placed_at >= since, Order.status != "cancelled")
+        .filter(Order.placed_at >= since, Order.status.notin_(["cancelled", "payment_pending"]))
         .group_by(OrderItem.dish_id, Dish.name)
         .order_by(func.sum(OrderItem.quantity).desc())
         .limit(8)
@@ -115,7 +115,7 @@ def _switch_on_online_ordering(db: Session) -> dict:
         return {
             "enabled": False,
             "changed": False,
-            "reason": "Online orders need manual payment and manual order confirmation in Settings.",
+            "reason": "Online orders need manual order confirmation, and payment set to Manual (or Online with Razorpay keys) in Settings.",
         }
     value = json.dumps(candidate, sort_keys=True)
     if row is None:

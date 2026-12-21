@@ -241,7 +241,13 @@ class OrderService:
 
     @staticmethod
     def list_service_orders(db: Session, daily_menu_id: int):
-        orders = db.query(Order).filter(Order.daily_menu_id == daily_menu_id).order_by(Order.placed_at.asc()).all()
+        # Unpaid online checkouts stay hidden from the kitchen until Razorpay confirms them.
+        orders = (
+            db.query(Order)
+            .filter(Order.daily_menu_id == daily_menu_id, Order.status != "payment_pending")
+            .order_by(Order.placed_at.asc())
+            .all()
+        )
         return [
             {
                 "id": order.id,

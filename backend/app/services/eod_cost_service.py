@@ -23,7 +23,7 @@ class EODCostService:
             order
             for menu in menus
             for order in menu.orders
-            if order.status != "cancelled"
+            if order.status not in {"cancelled", "payment_pending"}
         ]
         revenue = Decimal("0")
         unpriced_items = 0

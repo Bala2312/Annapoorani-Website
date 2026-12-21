@@ -18,6 +18,7 @@ from sqlalchemy import text
 
 from app.api.ai import router as ai_router
 from app.api.auth import router as auth_router
+from app.api.payments import router as payments_router
 from app.api.dashboard import router as dashboard_router
 from app.api.inventory import router as inventory_router
 from app.api.sop import router as sop_router
@@ -104,21 +105,32 @@ app.add_middleware(
 )
 
 
-def _apply_security_headers(response: Response, request_id: str = "") -> None:
-    connect_sources = " ".join(["'self'", *CSP_CONNECT_SRC])
+# Razorpay Standard Checkout runs only on the checkout page (frontend/_headers
+# has the same rule for Cloudflare).
+_CHECKOUT_PATHS = {"/checkout.html", "/checkout"}
+_RAZORPAY_SCRIPT = "https://checkout.razorpay.com"
+_RAZORPAY_FRAMES = "https://api.razorpay.com https://checkout.razorpay.com"
+_RAZORPAY_CONNECT = "https://api.razorpay.com https://lumberjack.razorpay.com"
+
+
+def _apply_security_headers(response: Response, request_id: str = "", path: str = "") -> None:
+    checkout = path in _CHECKOUT_PATHS
+    connect_sources = " ".join(["'self'", *CSP_CONNECT_SRC, *([_RAZORPAY_CONNECT] if checkout else [])])
     directives = [
         "default-src 'self'",
         "base-uri 'self'",
         "object-src 'none'",
         "frame-ancestors 'none'",
         "form-action 'self'",
-        "script-src 'self' https://cdn.jsdelivr.net",
+        "script-src 'self' https://cdn.jsdelivr.net" + (f" {_RAZORPAY_SCRIPT}" if checkout else ""),
         "script-src-attr 'none'",
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: https:",
         f"connect-src {connect_sources}",
     ]
+    if checkout:
+        directives.append(f"frame-src {_RAZORPAY_FRAMES}")
     if DEPLOYMENT_ENV in {"staging", "production"}:
         directives.append("upgrade-insecure-requests")
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
@@ -127,7 +139,8 @@ def _apply_security_headers(response: Response, request_id: str = "") -> None:
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    # Razorpay opens bank/UPI windows that report back to the checkout page.
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups" if checkout else "same-origin"
     if request_id:
         response.headers["X-Request-ID"] = request_id
 
@@ -178,7 +191,7 @@ async def log_request_failures(request: Request, call_next):
             report_exception(exc, request_context)
             raise
 
-    _apply_security_headers(response, request_id)
+    _apply_security_headers(response, request_id, request.url.path)
 
     if response.status_code >= 500:
         report_message(
@@ -198,6 +211,7 @@ app.include_router(inventory_router, prefix="/api/inventory", tags=["inventory"]
 app.include_router(sop_router, prefix="/api/sop", tags=["sop"])
 app.include_router(menu_router, prefix="/api/menu", tags=["menu"])
 app.include_router(orders_router, prefix="/api/orders", tags=["orders"])
+app.include_router(payments_router, prefix="/api/payments", tags=["payments"])
 app.include_router(production_router, prefix="/api/production", tags=["production"])
 app.include_router(chef_log_router, prefix="/api/chef-log", tags=["chef_log"])
 app.include_router(reconciliation_router, prefix="/api/reconciliation", tags=["reconciliation"])

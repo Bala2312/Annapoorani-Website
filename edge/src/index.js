@@ -23,6 +23,7 @@ const PUBLIC_DATA_WRITES = [
   /^\/api\/menu\//,
   /^\/api\/settings\//,
   /^\/api\/orders\/(?:lock|unlock|public)$/,
+  /^\/api\/payments\/razorpay\/(?:verify|webhook)$/,
   /^\/api\/sop\//,
   /^\/api\/policies/,
 ];

@@ -132,5 +132,5 @@ def test_open_service_reports_why_online_orders_stay_off(db, client, monkeypatch
     })
     assert opened.status_code == 200
     assert opened.json()["online_ordering"]["enabled"] is False
-    assert "manual payment" in opened.json()["online_ordering"]["reason"]
+    assert "Razorpay" in opened.json()["online_ordering"]["reason"]
     assert client.get("/api/settings/public").json()["public_ordering_enabled"] is False

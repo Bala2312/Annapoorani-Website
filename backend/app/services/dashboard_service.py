@@ -62,7 +62,7 @@ class DashboardService:
         total_orders = sum(
             item.quantity
             for order in menu.orders
-            if order.status != "cancelled"
+            if order.status not in {"cancelled", "payment_pending"}
             for item in order.items
         )
         batches = db.query(ProductionBatch).filter(ProductionBatch.daily_menu_id == menu.id).all()

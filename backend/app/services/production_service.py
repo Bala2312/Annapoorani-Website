@@ -25,7 +25,7 @@ class ProductionService:
         orders = db.query(Order).filter(Order.daily_menu_id == daily_menu_id).all()
         aggregated: dict[int, int] = defaultdict(int)
         for order in orders:
-            if order.status == "cancelled":
+            if order.status in {"cancelled", "payment_pending"}:
                 continue
             for item in order.items:
                 aggregated[item.dish_id] += int(item.quantity)

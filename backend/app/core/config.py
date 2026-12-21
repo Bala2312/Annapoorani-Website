@@ -178,6 +178,18 @@ ADMIN_VERIFICATION_PHONE = os.getenv(
 ).strip()
 ORDER_CONFIRMATION_MODE = os.getenv("ORDER_CONFIRMATION_MODE", "unconfigured").strip().lower()
 PAYMENT_MODE = os.getenv("PAYMENT_MODE", "unconfigured").strip().lower()
+# Razorpay (online payment at checkout). On Cloudflare these are Worker secrets,
+# injected per isolate, so read them through razorpay_configured()/the module.
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
+RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
+RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
+
+
+def razorpay_configured() -> bool:
+    import sys
+
+    module = sys.modules[__name__]
+    return bool(module.RAZORPAY_KEY_ID and module.RAZORPAY_KEY_SECRET)
 MARKET_PRICE_SOURCE = os.getenv("MARKET_PRICE_SOURCE", "").strip()
 MANDI_API_BASE_URL = os.getenv("MANDI_API_BASE_URL", "https://api.dharun.dev/v1/mandi").strip().rstrip("/")
 MANDI_REFRESH_TIME = os.getenv("MANDI_REFRESH_TIME", "11:00").strip()
@@ -269,10 +281,9 @@ def public_ordering_is_enabled(settings: dict | None = None) -> bool:
     if not isinstance(operational, dict) or not operational.get("public_ordering_enabled", default_setting):
         return False
     if APP_ENV in {"staging", "production"}:
-        return (
-            operational.get("payment_mode", PAYMENT_MODE) == "manual"
-            and operational.get("order_confirmation_mode", ORDER_CONFIRMATION_MODE) == "manual"
-        )
+        payment_mode = operational.get("payment_mode", PAYMENT_MODE)
+        payment_ready = payment_mode == "manual" or (payment_mode == "online" and razorpay_configured())
+        return payment_ready and operational.get("order_confirmation_mode", ORDER_CONFIRMATION_MODE) == "manual"
     return True
 
 if ORDER_CONFIRMATION_MODE not in {"unconfigured", "manual", "automatic"}:

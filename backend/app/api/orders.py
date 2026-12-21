@@ -10,11 +10,14 @@ from app.db.session import get_db
 from app.api.auth import normalize_mobile_number
 from app.core.config import (
     CLOUDFLARE_WORKERS,
+    PAYMENT_MODE,
     PUBLIC_ORDER_RATE_LIMIT,
     PUBLIC_ORDER_RATE_WINDOW_SECONDS,
     public_ordering_is_enabled,
+    razorpay_configured,
 )
 from app.core.rate_limit import RateLimitBackendUnavailable, RateLimiter, create_rate_limiter
+from app.services import payment_service
 from app.services.order_service import OrderService
 from app.services.production_service import ProductionService
 from app.models.order import Order
@@ -246,12 +249,22 @@ def create_public_order(
         order.gst_rate_percent = gst_rate
         order.delivery_fee = delivery_fee
         order.other_fees = other_fees
-        delivery = _commit_order_event(db, order, "received; payment pending")
+        pay_online = saved.get("payment_mode", PAYMENT_MODE) == "online" and razorpay_configured()
+        if pay_online:
+            # Not an order for the kitchen until Razorpay confirms the payment.
+            order.status = payment_service.PENDING_STATUS
+            order.payment_provider = payment_service.PROVIDER
+            db.commit()
+            delivery = {}
+        else:
+            delivery = _commit_order_event(db, order, "received; payment pending")
         db.refresh(order)
         return {
             "message": "Order created",
             "order_id": order.id,
             "status": order.status,
+            "payment_required": pay_online,
+            "pay_token": payment_service.pay_token(order.id) if pay_online else None,
             "notification_delivery": delivery,
             "bill": {
                 **_public_bill(order),
@@ -269,6 +282,7 @@ def _public_bill(order: Order) -> dict:
     return {
         "order_id": order.id,
         "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+        "payment_status": order.payment_status,
         "customer_name": order.customer_name,
         "customer_phone": order.customer_phone,
         "customer_email": order.customer_email,
@@ -383,7 +397,8 @@ def sales_ledger(
     db: Session = Depends(get_db),
     _: object = Depends(require_permission("orders")),
 ):
-    orders = db.query(Order).order_by(Order.placed_at.desc()).all()
+    # Unpaid online checkouts are not sales (they expire after 30 minutes).
+    orders = db.query(Order).filter(Order.status != "payment_pending").order_by(Order.placed_at.desc()).all()
     order_rows = []
     daily_totals = {}
 
