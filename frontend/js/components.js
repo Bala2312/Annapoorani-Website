@@ -1,4 +1,5 @@
-window.ui = {
+// Extend, never replace: api.js loads first and adds its own helpers here.
+window.ui = Object.assign(window.ui || {}, {
   escapeHtml(value = '') {
     return String(value ?? '').replace(/[&<>"']/g, (character) => ({
       '&': '&amp;',
@@ -56,7 +57,7 @@ window.ui = {
     emptyState.textContent = message;
     element.replaceChildren(emptyState);
   }
-};
+});
 
 const style = document.createElement('style');
 style.textContent = `

@@ -173,3 +173,14 @@ def test_allergy_words_are_understood_and_shown_to_the_kitchen(db, client, kitch
     order_id = _order(client, kitchen, headers).json()["order_id"]
     cards = client.get(f"/api/orders/service/{kitchen['menu_id']}", headers=kitchen["admin"]).json()["orders"]
     assert next(card for card in cards if card["id"] == order_id)["allergy_notes"] == notes
+
+
+def test_page_scripts_share_one_ui_helper_object():
+    """components.js loads after api.js and must not drop api.js's helpers."""
+    from pathlib import Path
+
+    scripts = Path(__file__).resolve().parents[2] / "frontend" / "js"
+    components = (scripts / "components.js").read_text(encoding="utf-8")
+    assert "orderStatusText" in (scripts / "api.js").read_text(encoding="utf-8")
+    assert "window.ui = Object.assign(window.ui || {}" in components
+    assert "window.ui = {" not in components
