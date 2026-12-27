@@ -1,6 +1,9 @@
+import json
 from decimal import Decimal
 from html import escape
 from zoneinfo import ZoneInfo
+
+from sqlalchemy.orm import object_session
 
 from app.core.config import (
     APP_NAME,
@@ -10,12 +13,37 @@ from app.core.config import (
     BUSINESS_GSTIN,
     BUSINESS_PHONE,
     BUSINESS_TIMEZONE,
+    EMAIL_FROM_NAME,
 )
+from app.core.pricing import round_rupees
+from app.models.business_config import BusinessSetting
 from app.models.order import Order
+
+# The name customers know. APP_NAME is the internal system title.
+BUSINESS_NAME = EMAIL_FROM_NAME or APP_NAME
+
+
+def _business_contact(order: Order) -> tuple[str, str, str]:
+    """Address, phone and email: Settings first, then the deployment values."""
+    saved = {}
+    db = object_session(order)
+    if db is not None:
+        row = db.query(BusinessSetting).filter(BusinessSetting.key == "operational").first()
+        try:
+            saved = json.loads(row.value) if row else {}
+        except json.JSONDecodeError:
+            saved = {}
+        if not isinstance(saved, dict):
+            saved = {}
+    return (
+        str(saved.get("kitchen_address") or BUSINESS_ADDRESS or ""),
+        str(saved.get("business_phone") or BUSINESS_PHONE or ""),
+        str(saved.get("business_email") or BUSINESS_EMAIL or ""),
+    )
 
 
 def _money(value: Decimal | float | int | None) -> str:
-    amount = Decimal(str(value or 0)).quantize(Decimal("0.01"))
+    amount = round_rupees(value or 0)
     currency = BUSINESS_CURRENCY or "INR"
     return f"{currency} {amount:,.2f}"
 
@@ -29,12 +57,20 @@ def render_order_invoice(
     subtotal = sum(
         (Decimal(str(item.unit_price or 0)) * item.quantity for item in order.items),
         Decimal("0"),
-    ).quantize(Decimal("0.01"))
+    )
+    subtotal = round_rupees(subtotal)
     gst_rate = Decimal(str(order.gst_rate_percent if order.gst_rate_percent is not None else 18))
-    gst = (subtotal * gst_rate / Decimal("100")).quantize(Decimal("0.01"))
+    gst = round_rupees(subtotal * gst_rate / Decimal("100"))
     delivery_fee = Decimal(str(order.delivery_fee or 0)).quantize(Decimal("0.01"))
     other_fees = Decimal(str(order.other_fees or 0)).quantize(Decimal("0.01"))
     total = subtotal + gst + delivery_fee + other_fees
+    kitchen_address, kitchen_phone, kitchen_email = _business_contact(order)
+    contact_line = " · ".join(
+        part for part in (
+            f"Phone: {kitchen_phone}" if kitchen_phone else "",
+            f"Email: {kitchen_email}" if kitchen_email else "",
+        ) if part
+    )
     placed = order.placed_at
     if placed is not None:
         if placed.tzinfo is None:
@@ -58,7 +94,7 @@ def render_order_invoice(
     )
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Order receipt #{order.id} - {escape(APP_NAME)}</title>
+<title>Order receipt #{order.id} - {escape(BUSINESS_NAME)}</title>
 <style>
   *{{box-sizing:border-box}} body{{margin:0;background:#f3f5f2;color:#25332d;font:14px/1.5 Arial,sans-serif}}
   .sheet{{max-width:820px;margin:32px auto;background:#fff;padding:44px 48px;box-shadow:0 12px 40px #173f3414}}
@@ -78,9 +114,9 @@ def render_order_invoice(
 </style></head>
 <body>{'<div class="actions"><button id="printInvoice" type="button">Print / Save as PDF</button></div>' if include_print_action else ''}
 <main class="sheet">
-  <div class="top"><div><h1>{escape(APP_NAME)}</h1><p class="muted">{escape(BUSINESS_ADDRESS or "Business address not configured")}</p>
-    <p class="muted">{f"Phone: {escape(BUSINESS_PHONE)}" if BUSINESS_PHONE else ""}{f" · Email: {escape(BUSINESS_EMAIL)}" if BUSINESS_EMAIL else ""}</p>
-    <p class="muted">{f"GSTIN: {escape(BUSINESS_GSTIN)}" if BUSINESS_GSTIN else "GSTIN not configured"}</p></div>
+  <div class="top"><div><h1>{escape(BUSINESS_NAME)}</h1><p class="muted">{escape(kitchen_address)}</p>
+    <p class="muted">{escape(contact_line)}</p>
+    <p class="muted">{f"GSTIN: {escape(BUSINESS_GSTIN)}" if BUSINESS_GSTIN else ""}</p></div>
     <div><h1>Order Receipt</h1><p class="muted">Invoice / Order No. <strong>ORD-{order.id:06d}</strong></p><span class="status">{escape(order.status.replace("_", " ").title())}</span></div></div>
   <section class="meta"><div><h2>Order details</h2><p><strong>Date:</strong> {escape(date_text)}</p><p><strong>Time:</strong> {escape(time_text)}</p>
     <p><strong>Payment:</strong> {escape(order.payment_status.replace("_", " ").title())}</p>
@@ -95,7 +131,7 @@ def render_order_invoice(
     <div class="total"><span>Other fees</span><strong>{_money(other_fees)}</strong></div>
     <div class="total grand"><span>Total</span><strong>{_money(total)}</strong></div></section>
   <p class="muted">Payment status: <strong>{escape(order.payment_status.replace("_", " ").title())}</strong>. This receipt reflects the order record and does not indicate payment when the status is unpaid.</p>
-  <footer class="footer">Thank you for ordering from {escape(APP_NAME)}.</footer>
+  <footer class="footer">Thank you for ordering from {escape(BUSINESS_NAME)}.</footer>
 </main>{'<script src="/js/invoice.js"></script>' if include_print_action else ''}</body></html>"""
 
 

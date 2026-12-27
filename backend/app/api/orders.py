@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date, datetime, timezone
@@ -8,6 +8,7 @@ from datetime import date, datetime, timezone
 from app.core.security import get_current_user, get_optional_current_user, require_permission
 from app.db.session import get_db
 from app.api.auth import normalize_mobile_number
+from app.core.business_time import business_day, iso_utc
 from app.core.config import (
     CLOUDFLARE_WORKERS,
     PAYMENT_MODE,
@@ -23,6 +24,9 @@ from app.services.production_service import ProductionService
 from app.models.order import Order
 import json
 import math
+from decimal import Decimal
+
+from app.core.pricing import round_rupees
 from app.models.business_config import BusinessSetting
 from app.models.user import User
 from app.services.order_notification_service import (
@@ -41,6 +45,42 @@ public_order_limiter: RateLimiter = create_rate_limiter(
 
 def _order_gst_rate(order: Order) -> float:
     return float(order.gst_rate_percent if order.gst_rate_percent is not None else 18)
+
+
+def _operational_settings(db: Session) -> dict:
+    row = db.query(BusinessSetting).filter(BusinessSetting.key == "operational").first()
+    try:
+        saved = json.loads(row.value) if row else {}
+    except json.JSONDecodeError:
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def _locked_order(db: Session, *conditions) -> Order | None:
+    """Load an order for a change. The row lock makes a customer's cancel and the
+    kitchen's accept wait for each other, so only one of them can win."""
+    return db.query(Order).filter(*conditions).with_for_update().first()
+
+
+def _refund_total(order: Order) -> float:
+    return OrderService._order_totals(order)["total_amount"] or 0.0
+
+
+def _customer_can_cancel(order: Order) -> bool:
+    # After the lock the ingredients are allocated and the batch is being cooked.
+    return (
+        order.status in {"placed", "confirmed"}
+        and order.payment_status != "refunded"
+        and not (order.daily_menu and order.daily_menu.status == "locked")
+    )
+
+
+def _customer_can_request_refund(order: Order) -> bool:
+    return (
+        order.payment_status == "paid"
+        and order.status in {"placed", "included_in_batch", "confirmed", "cancelled"}
+        and (order.refund_status or "none") == "none"
+    )
 
 
 def _commit_order_event(db: Session, order: Order, event: str) -> dict[str, str]:
@@ -71,6 +111,13 @@ class OrderCreateRequest(BaseModel):
 
 
 class PublicOrderCreateRequest(BaseModel):
+    @field_validator("customer_name", "customer_phone", "notes", "delivery_address")
+    @classmethod
+    def _no_nul(cls, value: str) -> str:
+        if "\x00" in value:  # PostgreSQL text cannot hold it
+            raise ValueError("Text contains an unsupported character.")
+        return value
+
     daily_menu_id: int
     customer_name: str = Field(..., min_length=2, max_length=150)
     customer_phone: str = Field(..., min_length=8, max_length=30)
@@ -156,9 +203,13 @@ def create_order(payload: OrderCreateRequest, db: Session = Depends(get_db), cur
                 notes=payload.notes,
                 commit=False,
             )
+        # Counter orders pay today's GST from Settings, like website orders.
+        gst_rate = float(_operational_settings(db).get("gst_rate", 18))
+        order.gst_rate_percent = gst_rate if 0 <= gst_rate <= 100 else 18
         delivery = _commit_order_event(db, order, "received; payment pending")
         return {"message": "Order created", "order_id": order.id, "status": order.status, "notification_delivery": delivery}
     except ValueError as exc:
+        db.rollback()  # release the menu row lock at once
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
@@ -177,7 +228,7 @@ def create_public_order(
     if not isinstance(saved, dict) or not public_ordering_is_enabled(saved):
         raise HTTPException(
             status_code=503,
-            detail="Public ordering is disabled by deployment or business settings.",
+            detail="Online ordering is switched off by the kitchen right now. Please try again a little later.",
         )
     client_ip = request.client.host if request.client else "unknown"
     try:
@@ -202,8 +253,16 @@ def create_public_order(
     if len(customer_name) < 2:
         raise HTTPException(status_code=422, detail="A valid customer name is required.")
     customer_phone = normalize_mobile_number(payload.customer_phone)
-    if not customer_phone:
+    if not customer_phone or not 10 <= len(customer_phone.lstrip("+")) <= 13:
         raise HTTPException(status_code=422, detail="A valid mobile number is required.")
+    delivery_address = payload.delivery_address.strip()
+    if payload.delivery_address and len(delivery_address) < 5:
+        raise HTTPException(status_code=422, detail="Enter the full delivery address.")
+    per_dish: dict[int, int] = {}
+    for item in payload.items:
+        per_dish[item.dish_id] = per_dish.get(item.dish_id, 0) + item.quantity
+    if max(per_dish.values()) > 500:
+        raise HTTPException(status_code=422, detail="Too many of one dish. Please contact the kitchen for bulk orders.")
     try:
         if not isinstance(saved, dict):
             raise ValueError("Business fees and tax settings must be an object.")
@@ -226,35 +285,52 @@ def create_public_order(
             or min(extra_fee_values, default=0) < 0
         ):
             raise ValueError("Business fees and tax settings must be non-negative and valid.")
+        customer_id = (
+            current_user.id
+            if current_user and current_user.role and current_user.role.name == "customer"
+            else None
+        )
+        pay_online = payload.payment_method == "online"
+        order_items = [
+            {"dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes}
+            for item in payload.items
+        ]
+        existing = OrderService.find_recent_duplicate(
+            db,
+            daily_menu_id=payload.daily_menu_id,
+            user_id=customer_id,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            delivery_address=delivery_address,
+            notes=payload.notes.strip(),
+            payment_provider=payment_service.PROVIDER if pay_online else payload.payment_method,
+            items=order_items,
+        )
+        if existing is not None:
+            reply = _public_order_reply(existing, saved, {}, duplicate=True)
+            db.rollback()  # nothing changed; release the menu row lock
+            return reply
         order = OrderService.create_order_with_items(
             db,
             daily_menu_id=payload.daily_menu_id,
-            user_id=(
-                current_user.id
-                if current_user and current_user.role and current_user.role.name == "customer"
-                else None
-            ),
+            user_id=customer_id,
             customer_name=customer_name,
             customer_phone=customer_phone,
             customer_email=payload.customer_email.lower() if payload.customer_email else (
                 current_user.email if current_user and current_user.role and current_user.role.name == "customer" else None
             ),
             notes=payload.notes.strip(),
-            items=[
-                {"dish_id": item.dish_id, "quantity": item.quantity, "notes": item.notes}
-                for item in payload.items
-            ],
+            items=order_items,
             require_price=True,
             commit=False,
         )
-        order.delivery_address = payload.delivery_address.strip()
+        order.delivery_address = delivery_address
         order.gst_rate_percent = gst_rate
         order.delivery_fee = delivery_fee
         order.other_fees = other_fees
         online_available = saved.get("payment_mode", PAYMENT_MODE) == "online" and razorpay_configured()
         if payload.payment_method == "online" and not online_available:
             raise ValueError("Online payment is not available right now. Please choose cash or UPI.")
-        pay_online = payload.payment_method == "online"
         if not pay_online:
             order.payment_provider = payload.payment_method  # "cash" or "upi", collected on delivery
         if pay_online:
@@ -266,29 +342,36 @@ def create_public_order(
         else:
             delivery = _commit_order_event(db, order, "received; payment pending")
         db.refresh(order)
-        return {
-            "message": "Order created",
-            "order_id": order.id,
-            "status": order.status,
-            "payment_required": pay_online,
-            "pay_token": payment_service.pay_token(order.id) if pay_online else None,
-            "notification_delivery": delivery,
-            "bill": {
-                **_public_bill(order),
-                "status": order.status,
-                "kitchen_address": saved.get("kitchen_address") or "",
-                "kitchen_phone": saved.get("business_phone") or "",
-            },
-        }
+        return _public_order_reply(order, saved, delivery)
     except ValueError as exc:
+        db.rollback()  # release the menu row lock at once
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _public_order_reply(order: Order, saved: dict, delivery: dict, duplicate: bool = False) -> dict:
+    pay_online = order.status == payment_service.PENDING_STATUS
+    return {
+        "message": "This order was already placed." if duplicate else "Order created",
+        "duplicate": duplicate,
+        "order_id": order.id,
+        "status": order.status,
+        "payment_required": pay_online,
+        "pay_token": payment_service.pay_token(order.id) if pay_online else None,
+        "notification_delivery": delivery,
+        "bill": {
+            **_public_bill(order),
+            "status": order.status,
+            "kitchen_address": saved.get("kitchen_address") or "",
+            "kitchen_phone": saved.get("business_phone") or "",
+        },
+    }
 
 
 def _public_bill(order: Order) -> dict:
     """Itemised bill shown to the customer right after ordering (server prices only)."""
     return {
         "order_id": order.id,
-        "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+        "placed_at": iso_utc(order.placed_at),
         "payment_status": order.payment_status,
         "payment_provider": order.payment_provider,
         "customer_name": order.customer_name,
@@ -362,10 +445,13 @@ def my_orders(
                 "refund_status": order.refund_status,
                 "delivery_fee": float(order.delivery_fee or 0),
                 "refund_reason": order.refund_reason,
-                "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
-                "placed_at": order.placed_at.isoformat() if order.placed_at else None,
-                "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
-                "status_updated_at": order.status_updated_at.isoformat() if order.status_updated_at else None,
+                "refund_amount": float(order.refund_amount or 0),
+                "can_cancel": _customer_can_cancel(order),
+                "can_refund": _customer_can_request_refund(order),
+                "refund_requested_at": iso_utc(order.refund_requested_at),
+                "placed_at": iso_utc(order.placed_at),
+                "confirmed_at": iso_utc(order.confirmed_at),
+                "status_updated_at": iso_utc(order.status_updated_at),
                 "customer_name": order.customer_name,
                 "items": [
                     {
@@ -412,11 +498,9 @@ def sales_ledger(
 
     for order in orders:
         item_rows = []
-        subtotal = 0.0
         for item in order.items:
             unit_price = float(item.unit_price or 0)
             line_total = unit_price * int(item.quantity)
-            subtotal += line_total
             item_rows.append({
                 "dish_id": item.dish_id,
                 "dish_name": item.dish.name,
@@ -427,7 +511,10 @@ def sales_ledger(
             })
 
         gst_rate = _order_gst_rate(order)
-        gst = round(subtotal * gst_rate / 100, 2)
+        subtotal = float(round_rupees(sum(
+            (Decimal(str(item.unit_price or 0)) * int(item.quantity) for item in order.items), Decimal("0")
+        )))
+        gst = float(round_rupees(Decimal(str(subtotal)) * Decimal(str(gst_rate)) / 100))
         delivery_fee = float(order.delivery_fee or 0)
         other_fees = float(order.other_fees or 0)
         gross_total = round(subtotal + gst + delivery_fee + other_fees, 2)
@@ -440,9 +527,9 @@ def sales_ledger(
             recorded_sales = gross_total
         if is_refunded:
             refund_amount = refund_amount if refund_amount > 0 else recorded_sales
-        net_total = 0.0 if is_cancelled else round(recorded_sales - refund_amount, 2)
-        placed_at = order.placed_at.isoformat() if order.placed_at else None
-        day = placed_at[:10] if placed_at else "Unknown"
+        net_total = 0.0 if is_cancelled else round(recorded_sales - (refund_amount if is_refunded else 0.0), 2)
+        placed_at = iso_utc(order.placed_at)
+        day = business_day(order.placed_at) if order.placed_at else "Unknown"
 
         daily = daily_totals.setdefault(day, {
             "date": day,
@@ -454,7 +541,7 @@ def sales_ledger(
         daily["order_count"] += 1
         daily["gross_sales"] += recorded_sales
         daily["net_sales"] += net_total
-        if is_refunded:
+        if is_refunded and not is_cancelled:
             daily["refunds"] += refund_amount
 
         order_rows.append({
@@ -471,7 +558,7 @@ def sales_ledger(
             "payment_reference": order.payment_reference,
             "refund_status": order.refund_status,
             "refund_reason": order.refund_reason,
-            "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
+            "refund_requested_at": iso_utc(order.refund_requested_at),
             "refund_amount": round(refund_amount, 2),
             "cancellation_reason": order.cancellation_reason,
             "notes": order.notes,
@@ -513,10 +600,11 @@ def cancel_my_order(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    order = db.query(Order).filter(Order.id == order_id, Order.user_id == current_user.id).first()
+    order = _locked_order(db, Order.id == order_id, Order.user_id == current_user.id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.status not in {"placed", "confirmed"}:
+    if not _customer_can_cancel(order):
+        db.rollback()
         raise HTTPException(status_code=409, detail="This order can no longer be cancelled.")
     order.status = "cancelled"
     order.cancelled_at = datetime.now(timezone.utc)
@@ -527,10 +615,7 @@ def cancel_my_order(
         order.refund_status = "requested"
         order.refund_reason = payload.reason or "Customer cancelled a paid order"
         order.refund_requested_at = datetime.now(timezone.utc)
-        order.refund_amount = float(sum(
-            (float(item.unit_price or 0) * int(item.quantity) for item in order.items),
-            0,
-        ) * (1 + _order_gst_rate(order) / 100) + float(order.delivery_fee or 0) + float(order.other_fees or 0))
+        order.refund_amount = _refund_total(order)
     delivery = _commit_order_event(db, order, "cancelled")
     return {
         "status": "cancelled",
@@ -548,25 +633,22 @@ def request_my_refund(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    order = db.query(Order).filter(Order.id == order_id, Order.user_id == current_user.id).first()
+    order = _locked_order(db, Order.id == order_id, Order.user_id == current_user.id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.status not in {"placed", "confirmed", "cancelled"}:
+    if order.status not in {"placed", "included_in_batch", "confirmed", "cancelled"}:
         raise HTTPException(status_code=409, detail="A refund cannot be requested for this order.")
     if order.payment_status != "paid":
         raise HTTPException(status_code=409, detail="A refund request is available only for paid orders.")
-    if order.refund_status in {"approved", "processed"}:
-        raise HTTPException(status_code=409, detail="A refund is already approved or processed.")
+    if order.refund_status == "requested":
+        raise HTTPException(status_code=409, detail="Your refund request is already with the kitchen.")
+    if order.refund_status in {"approved", "processed", "rejected"}:
+        raise HTTPException(status_code=409, detail="The kitchen has already decided on this refund.")
 
-    subtotal = sum(
-        (float(item.unit_price or 0) * int(item.quantity) for item in order.items),
-        0,
-    )
-    gst = round(subtotal * _order_gst_rate(order) / 100, 2)
     order.refund_status = "requested"
     order.refund_reason = payload.reason or "Customer refund request"
     order.refund_requested_at = datetime.now(timezone.utc)
-    order.refund_amount = round(subtotal + gst + float(order.delivery_fee or 0) + float(order.other_fees or 0), 2)
+    order.refund_amount = _refund_total(order)
     delivery = _commit_order_event(db, order, "refund requested")
     return {"status": "requested", "order_id": order.id, "refund_status": order.refund_status, "notification_delivery": delivery}
 
@@ -577,14 +659,14 @@ def confirm_order(
     db: Session = Depends(get_db),
     _: object = Depends(require_permission("orders")),
 ):
-    order = db.query(Order).filter(Order.id == order_id).first()
+    order = _locked_order(db, Order.id == order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     if order.status == "confirmed":
         return {
             "status": "confirmed",
             "order_id": order.id,
-            "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
+            "confirmed_at": iso_utc(order.confirmed_at),
             "notification_delivery": {},
         }
     if order.status not in {"placed", "included_in_batch"}:
@@ -594,7 +676,7 @@ def confirm_order(
     order.confirmed_at = datetime.now(timezone.utc)
     order.status_updated_at = order.confirmed_at
     delivery = _commit_order_event(db, order, "confirmed")
-    return {"status": "confirmed", "order_id": order.id, "confirmed_at": order.confirmed_at.isoformat(), "notification_delivery": delivery}
+    return {"status": "confirmed", "order_id": order.id, "confirmed_at": iso_utc(order.confirmed_at), "notification_delivery": delivery}
 
 
 @router.post("/{order_id}/status")
@@ -604,7 +686,7 @@ def update_order_status(
     db: Session = Depends(get_db),
     _: object = Depends(require_permission("orders")),
 ):
-    order = db.query(Order).filter(Order.id == order_id).first()
+    order = _locked_order(db, Order.id == order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found.")
     allowed_next = {
@@ -632,13 +714,7 @@ def update_order_status(
             order.refund_status = "requested"
             order.refund_reason = "Order cancelled by the kitchen"
             order.refund_requested_at = order.status_updated_at
-            order.refund_amount = round(
-                sum(float(item.unit_price or 0) * item.quantity for item in order.items)
-                * (1 + _order_gst_rate(order) / 100)
-                + float(order.delivery_fee or 0)
-                + float(order.other_fees or 0),
-                2,
-            )
+            order.refund_amount = _refund_total(order)
     event = payload.status.replace("_", " ")
     if order.payment_status != "paid":
         event = f"{event}; payment pending"
@@ -653,7 +729,7 @@ def update_payment(
     db: Session = Depends(get_db),
     _: object = Depends(require_permission("orders")),
 ):
-    order = db.query(Order).filter(Order.id == order_id).first()
+    order = _locked_order(db, Order.id == order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     previous_payment_status = order.payment_status
@@ -675,7 +751,7 @@ def update_refund(
     db: Session = Depends(get_db),
     _: object = Depends(require_permission("orders")),
 ):
-    order = db.query(Order).filter(Order.id == order_id).first()
+    order = _locked_order(db, Order.id == order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     order.refund_status = payload.refund_status

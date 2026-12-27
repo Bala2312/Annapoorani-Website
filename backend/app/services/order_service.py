@@ -1,14 +1,18 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.core.business_time import iso_utc
 from app.core.pricing import round_rupees
 from app.models.dish import Dish
 from app.models.inventory import InventoryMovement
 from app.models.menu import DailyMenu, DailyMenuItem
 from app.models.order import Order, OrderItem
 from app.services.audit_service import AuditService
+
+# An identical basket from the same customer inside this window is a resend, not a new order.
+DUPLICATE_WINDOW = timedelta(minutes=2)
 
 
 class OrderService:
@@ -42,6 +46,43 @@ class OrderService:
             "other_fees": float(order.other_fees or 0),
             "total_amount": float(total),
         }
+
+    @staticmethod
+    def find_recent_duplicate(
+        db: Session,
+        *,
+        daily_menu_id: int,
+        user_id: int | None,
+        customer_name: str,
+        customer_phone: str,
+        delivery_address: str,
+        notes: str,
+        payment_provider: str,
+        items: list[dict],
+    ) -> Order | None:
+        """The same basket sent again (phone retry, second tap after a slow reply).
+
+        Locks the menu row first so two copies arriving together are handled
+        one after the other. The lock is held until the caller commits.
+        """
+        db.query(DailyMenu.id).filter(DailyMenu.id == daily_menu_id).with_for_update().first()
+        since = (datetime.now(timezone.utc) - DUPLICATE_WINDOW).replace(tzinfo=None)
+        wanted = sorted((int(item["dish_id"]), int(item["quantity"]), item.get("notes") or "") for item in items)
+        candidates = db.query(Order).filter(
+            Order.daily_menu_id == daily_menu_id,
+            Order.user_id == user_id if user_id is not None else Order.user_id.is_(None),
+            Order.customer_phone == customer_phone,
+            Order.customer_name == customer_name,
+            Order.payment_provider == payment_provider,
+            Order.placed_at >= since,
+            Order.status.in_(["placed", "payment_pending", "included_in_batch", "confirmed"]),
+        ).order_by(Order.id.desc()).all()
+        for order in candidates:
+            if (order.delivery_address or "") != delivery_address or (order.notes or "") != notes:
+                continue
+            if sorted((item.dish_id, item.quantity, item.notes or "") for item in order.items) == wanted:
+                return order
+        return None
 
     @staticmethod
     def create_order(
@@ -208,6 +249,9 @@ class OrderService:
         order = db.query(Order).filter(Order.id == order_id).first()
         if not order:
             raise ValueError("Order not found.")
+        # Same order as "Lock service" (menu, then order), so the two cannot cross.
+        db.query(DailyMenu.id).filter(DailyMenu.id == order.daily_menu_id).with_for_update().first()
+        db.refresh(order, with_for_update=True)
         if order.status != "placed":
             raise ValueError("Locked or completed orders cannot be modified.")
         if quantity <= 0:
@@ -255,10 +299,10 @@ class OrderService:
                 "customer_name": order.customer_name,
                 "customer_phone": order.customer_phone,
                 "customer_email": order.customer_email or (order.user.email if order.user else None),
-                "placed_at": order.placed_at.isoformat() if order.placed_at else None,
-                "status_updated_at": order.status_updated_at.isoformat() if order.status_updated_at else None,
+                "placed_at": iso_utc(order.placed_at),
+                "status_updated_at": iso_utc(order.status_updated_at),
                 "confirmation_status": order.confirmation_status,
-                "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
+                "confirmed_at": iso_utc(order.confirmed_at),
                 "delivery_address": order.delivery_address,
                 "payment_status": order.payment_status,
                 "payment_provider": order.payment_provider,
@@ -266,8 +310,12 @@ class OrderService:
                 "refund_status": order.refund_status,
                 "refund_amount": float(order.refund_amount or 0),
                 "refund_reason": order.refund_reason,
-                "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
+                "refund_requested_at": iso_utc(order.refund_requested_at),
                 "notes": order.notes,
+                "allergy_notes": (
+                    order.user.customer_profile.allergy_notes
+                    if order.user and order.user.customer_profile else ""
+                ) or "",
                 "items": [
                     {
                         "id": item.id,
@@ -316,7 +364,9 @@ class OrderService:
         if daily_menu.status not in {"published", "locked"}:
             raise ValueError("Open the service before locking orders.")
 
-        orders = db.query(Order).filter(Order.daily_menu_id == daily_menu_id).all()
+        orders = (
+            db.query(Order).filter(Order.daily_menu_id == daily_menu_id).order_by(Order.id).with_for_update().all()
+        )
         for order in orders:
             if order.status == "cancelled":
                 continue
@@ -352,7 +402,9 @@ class OrderService:
         if allocated_stock is not None:
             raise ValueError("This service cannot be reopened after inventory has been allocated.")
 
-        orders = db.query(Order).filter(Order.daily_menu_id == daily_menu_id).all()
+        orders = (
+            db.query(Order).filter(Order.daily_menu_id == daily_menu_id).order_by(Order.id).with_for_update().all()
+        )
         for order in orders:
             if order.status == "included_in_batch":
                 order.status = "placed"

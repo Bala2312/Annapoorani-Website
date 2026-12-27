@@ -4,17 +4,23 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.core.pricing import calculate_gst, round_rupees
+from app.core.pricing import round_rupees
 from app.models.ingredient import Ingredient
 from app.models.menu import DailyMenu
 from app.models.order import Order
 from app.models.production import ProductionBatch, StockConsumption
 from app.models.yield_log import YieldEntry
 from app.services.mandi_price_service import MandiPriceService
+from app.services.order_service import OrderService
 from app.services.sop_service import SOPService
 
 
 class EODCostService:
+    @staticmethod
+    def _orders_gst(orders) -> Decimal:
+        """GST actually charged: each order keeps the rate it was billed at."""
+        return sum((Decimal(str(OrderService._order_totals(order)["gst"])) for order in orders), Decimal("0"))
+
     """Calculates order revenue and ingredient costs without inventing missing prices."""
 
     @staticmethod
@@ -38,7 +44,7 @@ class EODCostService:
 
         revenue = round_rupees(revenue)
         revenue_complete = unpriced_items == 0
-        gst = calculate_gst(revenue) if revenue_complete else None
+        gst = EODCostService._orders_gst(orders) if revenue_complete else None
         if not orders:
             gst = Decimal("0.00")
 
@@ -196,7 +202,7 @@ class EODCostService:
             "known_revenue_subtotal": float(revenue),
             "unpriced_order_item_count": unpriced_items,
             "revenue_complete": revenue_complete,
-            "gst_rate_percent": 18,
+            "gst_rate_percent": float((gst / revenue * 100).quantize(Decimal("0.01"))) if gst is not None and revenue else None,
             "gst_amount": float(gst) if gst is not None else None,
             "customer_total_including_gst": float(revenue + gst) if gst is not None else None,
             "ingredient_market_cost": float(total_cost) if total_cost is not None else None,

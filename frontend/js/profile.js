@@ -117,6 +117,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
       setStatus('Address saved.', 'success');
       document.querySelector('#addressForm').reset();
+      document.querySelector('#addressId').value = ''; // reset() keeps hidden fields; the next save must add, not overwrite
       document.querySelector('#addressLabel').value = 'Home';
       await loadProfile();
     } catch (error) {

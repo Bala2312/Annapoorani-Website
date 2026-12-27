@@ -20,7 +20,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       orders.forEach((order) => {
         const previous = lastStatuses.get(order.id);
         if (previous && previous !== statuses.get(order.id)) {
-          window.ui.showToast(`Order #${order.id} is now ${String(order.status).replace(/_/g, ' ')}`, 'success');
+          const [, oldStatus, oldPayment] = previous.split('/');
+          const change = oldStatus !== order.status
+            ? `is now ${window.ui.orderStatusText(order.status)}`
+            : oldPayment !== order.payment_status ? `payment: ${order.payment_status}` : '';
+          if (change) window.ui.showToast(`Order #${order.id} ${change}`, 'success');
         }
       });
     }
@@ -29,21 +33,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     const money = (value) => (value == null ? '—' : `₹${Number(value).toFixed(2)}`);
     const live = (order) => !['delivered', 'fulfilled', 'cancelled'].includes(order.status);
     root.innerHTML = orders.length ? `<div class="ao-orders">${orders.map((order) => {
-      const canCancel = ['placed', 'confirmed'].includes(order.status);
-      const canRefund = order.payment_status === 'paid' && !['approved', 'processed', 'rejected'].includes(order.refund_status);
+      const canCancel = order.can_cancel === true;
+      const canRefund = order.can_refund === true;
       const tracker = window.orderTracker ? window.orderTracker.trackerHtml(order) : '';
       return `<article class="ao-order-row">
         ${live(order) ? tracker : ''}
         <header>
           <strong>Order #${Number(order.id)}</strong>
-          <span class="ao-status-chip">${esc(String(order.status).replace(/_/g, ' '))}</span>
+          <span class="ao-status-chip">${esc(window.ui.orderStatusText(order.status))}</span>
           <small class="text-muted">${order.placed_at ? new Date(order.placed_at).toLocaleString() : ''}</small>
         </header>
         <div class="ao-order-items">${order.items.map((item) => `${Number(item.quantity)} × ${esc(item.dish_name)}`).join(' · ')}</div>
         <div class="d-flex flex-wrap gap-3 small">
           <span>Total: <b>${money(order.total_amount)}</b></span>
           <span>Payment: ${esc(order.payment_status)}</span>
-          ${order.refund_status && order.refund_status !== 'none' ? `<span>Refund: ${esc(order.refund_status)}</span>` : ''}
+          ${order.refund_status && order.refund_status !== 'none' ? `<span>Refund: ${esc(order.refund_status)}${Number(order.refund_amount) ? ` (${money(order.refund_amount)})` : ''}</span>` : ''}
         </div>
         <div class="ao-order-actions">
           <a class="btn btn-sm btn-outline-primary" href="/api/orders/mine/${encodeURIComponent(order.id)}/invoice" target="_blank" rel="noopener">Receipt</a>
@@ -54,7 +58,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }).join('')}</div>` : '<p class="text-muted mb-0">No orders yet. <a href="/menu.html">Order your first meal</a>.</p>';
     root.querySelectorAll('[data-cancel-order]').forEach((button) => {
       button.addEventListener('click', async () => {
-        const reason = window.prompt('Reason for cancellation (optional):') || '';
+        const reason = window.prompt('Reason for cancellation (optional):');
+        if (reason === null) return; // backed out: keep the order
         button.disabled = true;
         try {
           await window.api.apiRequest(`/orders/mine/${encodeURIComponent(button.dataset.cancelOrder)}/cancel`, {
@@ -71,7 +76,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     root.querySelectorAll('[data-refund-order]').forEach((button) => {
       button.addEventListener('click', async () => {
-        const reason = window.prompt('Reason for refund (optional):') || '';
+        const reason = window.prompt('Reason for refund (optional):');
+        if (reason === null) return;
         button.disabled = true;
         try {
           await window.api.apiRequest(`/orders/mine/${encodeURIComponent(button.dataset.refundOrder)}/refund`, {

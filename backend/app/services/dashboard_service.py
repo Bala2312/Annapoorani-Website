@@ -181,6 +181,7 @@ class DashboardService:
             "daily_menu_id": menu.id,
             "orders": total_orders,
             "total_orders": total_orders,
+            "order_count": sum(1 for order in menu.orders if order.status not in {"cancelled", "payment_pending"}),
             "planned_dishes": [
                 {"dish_id": batch.dish_id, "planned_quantity": batch.planned_quantity, "status": batch.status}
                 for batch in batches

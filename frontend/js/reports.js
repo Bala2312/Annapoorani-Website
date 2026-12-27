@@ -91,7 +91,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             <li class="list-group-item"><span>Status</span><strong>${window.ui.escapeHtml(summary.service_reconciliation_status || 'pending')}</strong></li>
             <li class="list-group-item"><span>Ready</span><strong>${summary.ready ? 'Yes' : 'No'}</strong></li>
             <li class="list-group-item"><span>Revenue before GST</span><strong>${money(costs.revenue_subtotal_excluding_gst)}</strong></li>
-            <li class="list-group-item"><span>GST (18%)</span><strong>${money(costs.gst_amount)}</strong></li>
+            <li class="list-group-item"><span>GST${costs.gst_rate_percent == null ? '' : ` (${Number(costs.gst_rate_percent)}%)`}</span><strong>${money(costs.gst_amount)}</strong></li>
             <li class="list-group-item"><span>Ingredient market cost</span><strong>${money(costs.ingredient_market_cost)}</strong></li>
             <li class="list-group-item"><span>Rough result</span><strong>${costs.rough_profit_or_loss_excluding_gst == null ? 'Unavailable' : `${window.ui.escapeHtml(costs.profit_label)} ${money(costs.rough_profit_or_loss_excluding_gst)}`}</strong></li>
           </ul>

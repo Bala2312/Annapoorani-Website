@@ -283,7 +283,7 @@ body.su-body {
 .su-rules li.is-ok::before { background: #5bd27a; border-color: #5bd27a; box-shadow: 0 0 10px rgba(91, 210, 122, 0.7); }
 
 .su-foot { color: var(--cx-faint); font-size: 0.9rem; }
-.su-foot a { color: var(--cx-gold-light); }
+main .su-foot a:not(.btn) { color: var(--cx-gold-light); }
 
 /* ---------- celebration ---------- */
 .su-celebrate { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; gap: 0.6rem; text-align: center;

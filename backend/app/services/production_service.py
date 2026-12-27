@@ -332,12 +332,12 @@ class ProductionService:
                             quantity_delta=0.0,
                             reference_type="service_lock",
                             reference_id=str(daily_menu_id),
-                            notes=f"Shortage recorded for daily menu {daily_menu_id}: {shortage} {ingredient.unit}",
+                            notes=f"Shortage recorded for daily menu {daily_menu_id}: {shortage:.3f} {ingredient.unit}",
                         )
                     )
                     NotificationService.create_alert(
                         db,
-                        message=f"Inventory shortage detected for {ingredient.name}: {shortage} {ingredient.unit} needed for menu {daily_menu_id}.",
+                        message=f"Inventory shortage detected for {ingredient.name}: {shortage:.3f} {ingredient.unit} needed for menu {daily_menu_id}.",
                         category="shortage",
                         title="Shortage Alert",
                         entity_type="ingredient",

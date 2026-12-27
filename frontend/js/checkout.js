@@ -5,8 +5,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const cartApi = window.annCart;
   const { esc, money } = cartApi;
   const state = {
-    gstRate: 0.18, deliveryFee: 0, extraFees: {}, menu: [], top: [], favorites: [],
-    orderingEnabled: false, placing: false, kitchenAddress: '',
+    gstPercent: null, warnings: {}, shownCart: '', deliveryFee: 0, extraFees: {}, menu: [], top: [], favorites: [],
+    loaded: false, orderingEnabled: false, placing: false, kitchenAddress: '',
     onlinePayment: false, pendingPayment: null,
   };
   const payMethod = () => (document.querySelector('input[name="paymentMethod"]:checked') || {}).value || 'cash';
@@ -29,9 +29,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
   const menuIsOpen = () => state.menu.some((item) => item.status === 'published');
 
+  // Money in whole paise, half a paisa rounds up: the same result as the server's bill.
+  const paise = (rupees) => Math.round(Number(rupees || 0) * 100);
+  const cartKey = (cart) => JSON.stringify(cart.map((item) => [Number(item.dishId), Number(item.quantity)]));
+
   // ---------- items ----------
   function renderItems() {
     const cart = cartApi.items();
+    state.shownCart = cartKey(cart);
     const list = $('#checkoutItems');
     const qty = cart.reduce((sum, item) => sum + Number(item.quantity), 0);
     $('#summaryCount').textContent = `${qty} ${qty === 1 ? 'item' : 'items'}`;
@@ -46,6 +51,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div class="ao-line-copy">
             <strong>${esc(item.dishName)}</strong>
             <span>${price == null ? '<em class="ao-warn">Not on today\'s menu</em>' : `${money(price)} each`}</span>
+            ${cartApi.allergyNote(state.warnings, item.dishId)}
           </div>
           <div class="ao-line-end">
             ${cartApi.stepper(item.dishId, item.quantity, item.dishName)}
@@ -66,19 +72,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     let ready = cart.length > 0;
     cart.forEach((item) => {
       const price = priceOf(item.dishId);
-      if (price == null) ready = false; else subtotal += price * item.quantity;
+      if (price == null) ready = false; else subtotal += paise(price) * item.quantity;
     });
-    subtotal = Math.round(subtotal * 100) / 100;
-    const gst = Math.round(subtotal * state.gstRate * 100) / 100;
-    const fees = Math.round((state.deliveryFee + Number(state.extraFees.packing_fee || 0) + Number(state.extraFees.service_fee || 0)) * 100) / 100;
-    $('#checkoutSubtotal').textContent = money(subtotal);
-    $('#checkoutGst').textContent = money(gst);
-    $('#checkoutFees').textContent = money(cart.length ? fees : 0);
-    $('#checkoutGrandTotal').textContent = money(cart.length ? subtotal + gst + fees : 0);
+    const gst = Math.floor((subtotal * Math.round((state.gstPercent ?? 0) * 100) + 5000) / 10000);
+    const fees = paise(state.deliveryFee) + paise(state.extraFees.packing_fee) + paise(state.extraFees.service_fee);
+    $('#checkoutSubtotal').textContent = money(subtotal / 100);
+    $('#checkoutGst').textContent = money(gst / 100);
+    $('#checkoutFees').textContent = money(cart.length ? fees / 100 : 0);
+    $('#checkoutGrandTotal').textContent = money(cart.length ? (subtotal + gst + fees) / 100 : 0);
     const button = $('#placeOrderButton');
     button.disabled = state.placing || !ready || !state.orderingEnabled || !menuIsOpen();
+    if (!state.loaded) return;
     if (!state.orderingEnabled) showNotice('Online ordering is switched off by the kitchen right now.');
-    else if (cart.length && !menuIsOpen()) showNotice('The kitchen is closed for orders right now. Please check back soon.');
+    else if (state.loaded && !menuIsOpen()) showNotice('The kitchen is closed for orders right now. Please check back soon.');
     else if (cart.length && !ready) showNotice('Some items are not on today\'s menu. Remove them to continue.');
     else showNotice('');
   }
@@ -93,7 +99,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       return `<li>
         <label class="ao-addon ${on ? 'is-on' : ''}">
           <span class="ao-veg" aria-hidden="true"></span>
-          <span class="ao-addon-name">${esc(dish.dish_name)}${dish.dish_description ? `<small>${esc(dish.dish_description)}</small>` : ''}</span>
+          <span class="ao-addon-name">${esc(dish.dish_name)}${dish.dish_description ? `<small>${esc(dish.dish_description)}</small>` : ''}${cartApi.allergyNote(state.warnings, id)}</span>
           <span class="ao-addon-price">+ ${money(dish.unit_price)}</span>
           <input type="checkbox" data-addon="${id}" data-name="${esc(dish.dish_name)}" ${on ? 'checked' : ''} />
           <span class="ao-check-ui" aria-hidden="true"></span>
@@ -109,6 +115,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     return `<article class="ao-card">
       <div class="ao-card-img"><img src="${esc(cartApi.imageOf(dish, dish.dish_name))}" alt="" loading="lazy" />${badge ? `<span class="ao-card-badge">${esc(badge)}</span>` : ''}</div>
       <strong>${esc(dish.dish_name)}</strong>
+      ${cartApi.allergyNote(state.warnings, id)}
       <div class="ao-card-foot"><b>${money(dish.unit_price)}</b>
         ${qty ? cartApi.stepper(id, qty, dish.dish_name) : `<button type="button" class="ao-add" data-add="${id}" data-name="${esc(dish.dish_name)}">ADD</button>`}
       </div>
@@ -118,9 +125,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   function renderRails() {
     const priced = state.menu.filter((dish) => dish.unit_price != null && !cartApi.isAddon(dish));
     const inCart = new Set(cartApi.items().map((item) => Number(item.dishId)));
+    const safe = priced.filter((dish) => !state.warnings[String(dish.dish_id)]); // never recommend an allergen
     const favorites = new Set(state.favorites);
-    let reco = priced.filter((dish) => favorites.has(String(dish.dish_name).toLowerCase()) && !inCart.has(Number(dish.dish_id)));
-    if (reco.length < 3) reco = reco.concat(priced.filter((dish) => !inCart.has(Number(dish.dish_id)) && !reco.includes(dish)));
+    let reco = safe.filter((dish) => favorites.has(String(dish.dish_name).toLowerCase()) && !inCart.has(Number(dish.dish_id)));
+    if (reco.length < 3) reco = reco.concat(safe.filter((dish) => !inCart.has(Number(dish.dish_id)) && !reco.includes(dish)));
     reco = reco.slice(0, 8);
     $('#recommendedPanel').hidden = !reco.length;
     $('#recoRail').innerHTML = reco.map((dish) => card(dish, favorites.has(String(dish.dish_name).toLowerCase()) ? 'Your favourite' : 'Pairs well')).join('');
@@ -181,8 +189,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.api.apiRequest(`/settings/public?fresh=${Date.now()}`),
     cartApi.menu(true),
     window.api.apiRequest('/menu/top'),
+    cartApi.allergyWarnings(),
   ]);
-  const [session, settings, menu, top] = loads;
+  const [session, settings, menu, top, warnings] = loads;
   if (session.status !== 'fulfilled' || !session.value.user) {
     localStorage.removeItem('ck_user');
     window.location.replace(`/signup.html?next=${encodeURIComponent('/checkout.html')}`);
@@ -212,8 +221,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const s = settings.value;
     state.orderingEnabled = s.public_ordering_enabled === true;
     const rate = s.gst_rate == null || s.gst_rate === '' ? 18 : Number(s.gst_rate);
-    state.gstRate = (Number.isFinite(rate) ? rate : 18) / 100;
-    $('#gstLabel').textContent = `GST (${(state.gstRate * 100).toFixed(2).replace(/\.?0+$/, '')}%)`;
+    state.gstPercent = Number.isFinite(rate) ? rate : 18;
+    $('#gstLabel').textContent = `GST (${state.gstPercent.toFixed(2).replace(/\.?0+$/, '')}%)`;
     state.deliveryFee = Number(s.delivery_fee || 0);
     state.extraFees = s.extra_fees || {};
     state.kitchenAddress = s.kitchen_address || '';
@@ -228,21 +237,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     showNotice('Ordering settings could not be loaded. Please refresh the page.');
   }
   state.menu = menu.status === 'fulfilled' ? menu.value : [];
+  state.warnings = warnings.status === 'fulfilled' ? warnings.value : {};
+  state.loaded = settings.status === 'fulfilled';
   state.top = top.status === 'fulfilled' ? top.value.top || [] : [];
   renderItems();
 
   // While the kitchen is closed, keep checking so the page unlocks by itself
   // the moment the kitchen presses "Open service" (no reload needed).
   let opened = false;
-  window.api.livePoll(async () => {
-    if (opened || state.placing || !$('#orderSuccess').classList.contains('d-none')) return;
-    if (state.orderingEnabled && menuIsOpen()) return;
+  async function refreshKitchen() {
     const [freshSettings, freshMenu] = await Promise.all([
       window.api.apiRequest(`/settings/public?fresh=${Date.now()}`),
       cartApi.menu(true),
     ]);
     state.orderingEnabled = freshSettings.public_ordering_enabled === true;
     state.menu = freshMenu;
+  }
+  window.api.livePoll(async () => {
+    if (opened || state.placing || !$('#orderSuccess').classList.contains('d-none')) return;
+    if (state.orderingEnabled && menuIsOpen()) return;
+    await refreshKitchen();
     if (state.orderingEnabled && menuIsOpen()) opened = true;
     renderItems();
   }, 15000);
@@ -264,6 +278,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!$('#checkoutPolicyAccepted').checked) {
       showNotice('Please tick the box to accept the policies.');
       $('#checkoutPolicyAccepted').focus();
+      return;
+    }
+    if (cartKey(cart) !== state.shownCart) {
+      renderItems();
+      showNotice('Your cart changed in another tab. Please check the updated items and total.');
+      return;
+    }
+    if (!/^\d{10,13}$/.test(phone.replace(/\D/g, ''))) {
+      toggleDetails(true);
+      showNotice('Enter a valid 10-digit mobile number so the delivery person can call you.');
+      fields.phone.focus();
+      return;
+    }
+    if (address.length < 5) {
+      toggleDetails(true);
+      showNotice('Enter your full delivery address.');
+      fields.address.focus();
       return;
     }
     const button = $('#placeOrderButton');
@@ -310,8 +341,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       localStorage.removeItem('annapooraniCart');
       cartApi.save([]);
+      if (result.duplicate) window.ui.showToast(`You already placed this order a moment ago: #${result.order_id}. It was not ordered twice.`, 'info');
       showSuccess(result);
     } catch (error) {
+      // The kitchen may have closed or paused: show its real state and keep watching for it to reopen.
+      await refreshKitchen().then(() => { opened = false; }).catch(() => {});
+      renderItems();
       resetButton(window.ui.sanitizeUserError(error, 'Unable to place the order. Please try again.'));
     }
   });

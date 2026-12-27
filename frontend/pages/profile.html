@@ -75,13 +75,35 @@
             </form>
           </div>
         </div>
-        <div class="row g-4 mt-1">
+        <div class="col-lg-6">
+          <div class="form-card mb-4">
+            <h5>Saved delivery address</h5>
+            <form id="addressForm">
+              <input id="addressId" type="hidden" />
+              <div class="row g-3">
+                <div class="col-md-4"><label class="form-label" for="addressLabel">Label</label><input id="addressLabel" class="form-control" value="Home" /></div>
+                <div class="col-md-8"><label class="form-label" for="houseFlat">House / flat number</label><input id="houseFlat" class="form-control" required /></div>
+                <div class="col-md-6"><label class="form-label" for="street">Street</label><input id="street" class="form-control" required /></div>
+                <div class="col-md-6"><label class="form-label" for="area">Area</label><input id="area" class="form-control" required /></div>
+                <div class="col-md-6"><label class="form-label" for="city">City</label><input id="city" class="form-control" required /></div>
+                <div class="col-md-6"><label class="form-label" for="pinCode">PIN code</label><input id="pinCode" class="form-control" required /></div>
+                <div class="col-12"><label class="form-label" for="landmark">Landmark</label><input id="landmark" class="form-control" /></div>
+                <div class="col-12"><label class="form-label" for="deliveryInstructions">Delivery instructions</label><textarea id="deliveryInstructions" class="form-control" rows="2"></textarea></div>
+                <div class="col-12"><div class="form-check"><input id="addressDefault" type="checkbox" class="form-check-input" /><label class="form-check-label" for="addressDefault">Use as default address</label></div></div>
+              </div>
+              <button class="btn btn-primary mt-3" type="submit">Save address</button>
+              <button id="clearAddressForm" class="btn btn-outline-secondary mt-3" type="button">Clear</button>
+            </form>
+          </div>
+          <div class="table-card"><h5>Saved addresses</h5><div id="savedAddresses"></div></div>
+        </div>
+        <div class="col-12"><div class="row g-4">
           <div class="col-lg-6">
             <section class="form-card h-100">
               <h5>Password and verified contacts</h5>
               <form id="passwordChangeForm" class="mb-4">
                 <div class="mb-3"><label class="form-label" for="currentPassword">Current password</label><input id="currentPassword" type="password" class="form-control" autocomplete="current-password" required /></div>
-                <div class="mb-3"><label class="form-label" for="newPassword">New password</label><input id="newPassword" type="password" class="form-control" minlength="12" autocomplete="new-password" required /><small class="text-muted">At least 12 characters with upper-case, lower-case, and a number.</small></div>
+                <div class="mb-3"><label class="form-label" for="newPassword">New password</label><input id="newPassword" type="password" class="form-control" minlength="6" autocomplete="new-password" required /><small class="text-muted">At least 6 characters with an upper-case letter, a lower-case letter, a number and a special character.</small></div>
                 <button class="btn btn-primary" type="submit">Change password</button>
               </form>
               <form id="emailChangeForm" class="border-top pt-3 mb-4">
@@ -111,29 +133,7 @@
               </form>
             </section>
           </div>
-        </div>
-        <div class="col-lg-6">
-          <div class="form-card mb-4">
-            <h5>Saved delivery address</h5>
-            <form id="addressForm">
-              <input id="addressId" type="hidden" />
-              <div class="row g-3">
-                <div class="col-md-4"><label class="form-label" for="addressLabel">Label</label><input id="addressLabel" class="form-control" value="Home" /></div>
-                <div class="col-md-8"><label class="form-label" for="houseFlat">House / flat number</label><input id="houseFlat" class="form-control" required /></div>
-                <div class="col-md-6"><label class="form-label" for="street">Street</label><input id="street" class="form-control" required /></div>
-                <div class="col-md-6"><label class="form-label" for="area">Area</label><input id="area" class="form-control" required /></div>
-                <div class="col-md-6"><label class="form-label" for="city">City</label><input id="city" class="form-control" required /></div>
-                <div class="col-md-6"><label class="form-label" for="pinCode">PIN code</label><input id="pinCode" class="form-control" required /></div>
-                <div class="col-12"><label class="form-label" for="landmark">Landmark</label><input id="landmark" class="form-control" /></div>
-                <div class="col-12"><label class="form-label" for="deliveryInstructions">Delivery instructions</label><textarea id="deliveryInstructions" class="form-control" rows="2"></textarea></div>
-                <div class="col-12"><div class="form-check"><input id="addressDefault" type="checkbox" class="form-check-input" /><label class="form-check-label" for="addressDefault">Use as default address</label></div></div>
-              </div>
-              <button class="btn btn-primary mt-3" type="submit">Save address</button>
-              <button id="clearAddressForm" class="btn btn-outline-secondary mt-3" type="button">Clear</button>
-            </form>
-          </div>
-          <div class="table-card"><h5>Saved addresses</h5><div id="savedAddresses"></div></div>
-        </div>
+        </div></div>
       </div>
     </main>
     <footer class="site-footer">

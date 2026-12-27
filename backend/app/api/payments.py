@@ -24,8 +24,9 @@ class VerifyRequest(PayRequest):
     razorpay_signature: str = Field(min_length=16, max_length=128)
 
 
-def _order_for(db: Session, order_id: int, token: str) -> Order:
-    order = db.query(Order).filter(Order.id == order_id).first()
+def _order_for(db: Session, order_id: int, token: str, lock: bool = False) -> Order:
+    query = db.query(Order).filter(Order.id == order_id)
+    order = (query.with_for_update() if lock else query).first()
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found.")
     try:
@@ -48,7 +49,7 @@ async def create_razorpay_order(payload: PayRequest, db: Session = Depends(get_d
 def verify_razorpay_payment(payload: VerifyRequest, db: Session = Depends(get_db)):
     from app.api.orders import _commit_order_event, _public_bill
 
-    order = _order_for(db, payload.order_id, payload.pay_token)
+    order = _order_for(db, payload.order_id, payload.pay_token, lock=True)
     try:
         notify = payment_service.verify_checkout_payment(
             db, order, payload.razorpay_order_id, payload.razorpay_payment_id, payload.razorpay_signature,
@@ -82,9 +83,9 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
     notes = payment.get("notes") or {}
     order = None
     if isinstance(notes, dict) and str(notes.get("order_id", "")).isdigit():
-        order = db.query(Order).filter(Order.id == int(notes["order_id"])).first()
+        order = db.query(Order).filter(Order.id == int(notes["order_id"])).with_for_update().first()
     if order is None and rzp_order_id:
-        order = db.query(Order).filter(Order.payment_reference.like(f"{rzp_order_id}%")).first()
+        order = db.query(Order).filter(Order.payment_reference.like(f"{rzp_order_id}%")).with_for_update().first()
     if order is None:
         return {"status": "unknown_order"}
     try:

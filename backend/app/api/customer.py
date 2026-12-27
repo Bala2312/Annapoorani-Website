@@ -1,5 +1,6 @@
 import json
 import base64
+import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -25,6 +26,7 @@ from app.models.user import AdminMFAChallenge, EmailOTPChallenge, OTPChallenge, 
 from app.models.support import SupportTicket
 from app.models.notification import Notification
 from app.core.permissions import Role
+from app.core.business_time import iso_utc
 from app.core.config import AUTH_RATE_LIMIT, AUTH_RATE_WINDOW_SECONDS
 from app.core.rate_limit import RateLimitBackendUnavailable, create_rate_limiter
 from app.services.email_service import EmailService
@@ -267,6 +269,43 @@ def delete_address(
     return get_profile(db=db, current_user=current_user)
 
 
+# Different names for the same food, so a warning does not depend on the word used.
+_ALLERGY_SYNONYMS = (
+    {"peanut", "groundnut"},
+    {"milk", "dairy", "lactose", "curd", "ghee", "butter", "paneer", "cheese", "cream", "yogurt", "yoghurt"},
+    {"wheat", "gluten", "maida", "atta", "rava", "semolina"},
+    {"nut", "peanut", "groundnut", "cashew", "almond", "pista", "walnut"},
+    {"sesame", "gingelly", "til"},
+    {"soy", "soya"},
+    {"coconut"},
+)
+_ALLERGY_FILLER = {
+    "a", "am", "all", "allergic", "allergy", "allergies", "and", "any", "are", "avoid", "from", "i", "im", "intolerant",
+    "is", "me", "my", "no", "none", "nil", "na", "not", "of", "or", "please", "product", "products", "severe",
+    "the", "to", "very", "with", "without",
+}
+
+
+def _allergy_terms(notes: str) -> dict[str, set[str]]:
+    """Turn "peanuts and milk" into {"peanut": {...}, "milk": {...}} with other names for each."""
+    terms: dict[str, set[str]] = {}
+    for raw in re.findall(r"[^\W\d_]+", notes.lower()):
+        if raw in _ALLERGY_FILLER or len(raw) < 3:
+            continue
+        word = raw[:-1] if raw.endswith("s") and not raw.endswith("ss") and len(raw) > 3 else raw
+        words = {word}
+        # "milk" should flag ghee, but "ghee" alone must not flag every milk product.
+        for group in _ALLERGY_SYNONYMS:
+            if word in {"peanut", "groundnut"} and "cashew" in group:
+                continue
+            if word in {"milk", "dairy", "lactose", "wheat", "gluten", "nut", "peanut", "groundnut", "sesame", "gingelly", "til", "soy", "soya"} and word in group:
+                words |= group
+        words.discard("til")  # too short to match inside other words safely
+        words.discard("nut")  # would match coconut and nutmeg
+        terms[word] = words or {word}
+    return terms
+
+
 @router.get("/allergy-warnings")
 def allergy_warnings(
     db: Session = Depends(get_db),
@@ -278,20 +317,20 @@ def allergy_warnings(
     if not allergy_notes:
         return {"warnings": {}}
 
-    terms = [term.strip() for term in allergy_notes.replace(",", "\n").replace(";", "\n").splitlines() if term.strip()]
+    terms = _allergy_terms(allergy_notes)
     warnings = {}
     dishes = db.query(Dish).filter(Dish.is_active.is_(True)).all()
     for dish in dishes:
         matches = []
         dish_text = f"{dish.name} {dish.description}".lower()
-        for term in terms:
-            if term in dish_text:
+        for term, words in terms.items():
+            if any(word in dish_text for word in words):
                 matches.append(term)
         recipes = db.query(RecipeSOP).filter(RecipeSOP.dish_id == dish.id).all()
         for recipe in recipes:
             ingredient_name = recipe.ingredient.name.lower()
-            for term in terms:
-                if term in ingredient_name and term not in matches:
+            for term, words in terms.items():
+                if term not in matches and any(word in ingredient_name for word in words):
                     matches.append(term)
         if matches:
             warnings[str(dish.id)] = sorted(set(matches))
@@ -427,7 +466,7 @@ def export_account_data(
             "full_name": current_user.full_name,
             "email": current_user.email,
             "phone": current_user.mobile_number,
-            "created_at": current_user.created_at.isoformat() if current_user.created_at else None,
+            "created_at": iso_utc(current_user.created_at),
         },
         "profile": {
             "age": profile.age,
@@ -454,17 +493,17 @@ def export_account_data(
                 "daily_menu_id": order.daily_menu_id,
                 "status": order.status,
                 "confirmation_status": order.confirmation_status,
-                "confirmed_at": order.confirmed_at.isoformat() if order.confirmed_at else None,
-                "cancelled_at": order.cancelled_at.isoformat() if order.cancelled_at else None,
-                "status_updated_at": order.status_updated_at.isoformat() if order.status_updated_at else None,
+                "confirmed_at": iso_utc(order.confirmed_at),
+                "cancelled_at": iso_utc(order.cancelled_at),
+                "status_updated_at": iso_utc(order.status_updated_at),
                 "payment_status": order.payment_status,
                 "payment_provider": order.payment_provider,
                 "payment_reference": order.payment_reference,
                 "refund_status": order.refund_status,
                 "refund_amount": float(order.refund_amount or 0),
                 "refund_reason": order.refund_reason,
-                "refund_requested_at": order.refund_requested_at.isoformat() if order.refund_requested_at else None,
-                "placed_at": order.placed_at.isoformat() if order.placed_at else None,
+                "refund_requested_at": iso_utc(order.refund_requested_at),
+                "placed_at": iso_utc(order.placed_at),
                 "delivery_address": order.delivery_address,
                 "customer_email": order.customer_email,
                 "customer_phone": order.customer_phone,
@@ -490,16 +529,16 @@ def export_account_data(
                 "id": ticket.id, "subject": ticket.subject, "category": ticket.category,
                 "status": ticket.status, "order_id": ticket.order_id,
                 "feedback_rating": ticket.feedback_rating,
-                "feedback": ticket.feedback, "created_at": ticket.created_at.isoformat(),
-                "updated_at": ticket.updated_at.isoformat(),
-                "resolved_at": ticket.resolved_at.isoformat() if ticket.resolved_at else None,
-                "closed_at": ticket.closed_at.isoformat() if ticket.closed_at else None,
+                "feedback": ticket.feedback, "created_at": iso_utc(ticket.created_at),
+                "updated_at": iso_utc(ticket.updated_at),
+                "resolved_at": iso_utc(ticket.resolved_at),
+                "closed_at": iso_utc(ticket.closed_at),
                 "messages": [
                     {
                         "sender_user_id": message.sender_user_id,
                         "sender_name": message.sender.full_name if message.sender else message.sender_role.title(),
                         "sender_role": message.sender_role, "message": message.message,
-                        "created_at": message.created_at.isoformat(),
+                        "created_at": iso_utc(message.created_at),
                         "attachments": [
                             {
                                 "id": attachment.id,
@@ -523,7 +562,7 @@ def export_account_data(
                 "entity_type": notification.entity_type,
                 "entity_id": notification.entity_id,
                 "is_read": notification.is_read,
-                "created_at": notification.created_at.isoformat() if notification.created_at else None,
+                "created_at": iso_utc(notification.created_at),
             }
             for notification in notifications
         ],

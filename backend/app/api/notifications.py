@@ -10,7 +10,7 @@ from app.models.notification import Notification
 from app.models.order_notification import OrderNotificationOutbox
 from app.models.user import User
 from app.services.audit_service import AuditService
-from app.services.notification_service import NotificationService
+from app.services.notification_service import NotificationService, visible_to
 
 router = APIRouter()
 
@@ -31,7 +31,7 @@ def mark_read(
     current_user=Depends(get_current_user),
     _: object = Depends(require_permission("notifications")),
 ):
-    notification = db.query(Notification).filter(Notification.id == notification_id, Notification.user_id.in_([current_user.id, None])).first()
+    notification = db.query(Notification).filter(Notification.id == notification_id, visible_to(current_user.id)).first()
     if notification is None:
         raise HTTPException(status_code=404, detail="Notification not found")
     notification.is_read = True
@@ -48,7 +48,7 @@ def mark_read_one(
 ):
     notification = db.query(Notification).filter(
         Notification.id == notification_id,
-        Notification.user_id.in_([current_user.id, None]),
+        visible_to(current_user.id),
     ).first()
     if notification is None:
         raise HTTPException(status_code=404, detail="Notification not found")
@@ -65,7 +65,7 @@ def mark_read_all(
 ):
     updated = db.query(Notification).filter(
         Notification.is_read.is_(False),
-        Notification.user_id.in_([current_user.id, None]),
+        visible_to(current_user.id),
     ).update({Notification.is_read: True}, synchronize_session=False)
     db.commit()
     return {"message": "Notifications marked as read", "updated": int(updated)}

@@ -184,7 +184,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         displayOrders.unshift({
           id: 'draft',
           customer_name: draftOrder.customer_name || 'Walk-in',
-          items: draftOrder.items.map((item) => ({ dish_id: item.dish_id, quantity: item.quantity })),
+          notes: draftOrder.notes,
+          items: draftOrder.items.map((item) => {
+            const dish = activeMenu.menu.find((entry) => Number(entry.dish_id) === Number(item.dish_id));
+            return { ...item, dish_name: dish?.dish_name, unit_price: dish?.unit_price ?? null };
+          }),
           status: 'Draft',
           placed_at: new Date().toISOString(),
         });
@@ -218,6 +222,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             <div><span class="order-detail-label">Email</span>${order.customer_email ? escapeHtml(order.customer_email) : '—'}</div>
             <div><span class="order-detail-label">Confirmation</span>${escapeHtml(order.confirmation_status || '—')}</div>
             <div class="order-detail-wide"><span class="order-detail-label">Delivery address</span>${order.delivery_address ? escapeHtml(order.delivery_address) : 'Pickup / not provided'}</div>
+            ${order.allergy_notes ? `<div class="order-detail-wide order-detail-allergy"><span class="order-detail-label">⚠ Customer allergy</span>${escapeHtml(order.allergy_notes)}</div>` : ''}
             ${customerNote(order.notes) ? `<div class="order-detail-wide"><span class="order-detail-label">Customer note</span>${escapeHtml(customerNote(order.notes))}</div>` : ''}
           </div>
           <div class="order-detail-table-wrap">
@@ -417,79 +422,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       draftOrder.items.push({ dish_id: dishId, quantity, notes });
     }
 
-    window.ui.showToast(`Added ${quantity}x dish ID:${dishId} to order`, 'success');
+    window.ui.showToast(`Added ${quantity} × ${activeMenu?.menu.find((entry) => Number(entry.dish_id) === dishId)?.dish_name || 'dish'} to the order`, 'success');
 
     // Reset form for next item
     orderQuantityInput.value = '1';
     orderNotesInput.value = '';
 
     // Update service overview immediately
-    updateServiceOverview();
-  }
-
-  // Update service overview display without full reload
-  function updateServiceOverview() {
-    if (!orderListEl || !activeMenu) return;
-
-    // Combine cached backend orders with draft items for immediate feedback
-    const displayOrders = [...lastLoadedOrders];
-    if (draftOrder && draftOrder.items.length) {
-      // Add draft items as a pseudo-order for display
-      displayOrders.unshift({
-        id: 'draft',
-        customer_name: draftOrder.customer_name || 'Walk-in',
-        notes: draftOrder.notes,
-        items: draftOrder.items.map(item => ({
-          dish_id: item.dish_id,
-          quantity: item.quantity,
-          notes: item.notes || ''
-        })),
-        status: 'Draft',
-        placed_at: new Date().toISOString()
-      });
-    }
-
-    if (!displayOrders.length) {
-      orderListEl.innerHTML = '<li class="list-group-item">No orders yet for this service</li>';
-      return;
-    }
-
-    // Show orders (including draft pseudo-order)
-    orderListEl.innerHTML = displayOrders.map(order => {
-      // Handle draft pseudo-order differently
-      if (order.id === 'draft') {
-        return `
-          <li class="list-group-item d-flex justify-content-between align-items-center border-0">
-            <div>
-              <div><strong>Customer:</strong> ${escapeHtml(order.customer_name || 'Guest')}</div>
-              <div class="text-muted">
-                ${order.items?.map(item =>
-                  `${Number(item.quantity)}x Dish ID:${Number(item.dish_id)}`
-                ).join(', ') || 'N/A'}
-              </div>
-              <small class="text-muted">Status: Draft | Just now</small>
-            </div>
-            <span class="badge bg-info">Draft</span>
-          </li>
-        `;
-      }
-
-      // Regular order from backend
-      return `
-        <li class="list-group-item d-flex justify-content-between align-items-center">
-          <div>
-            <div><strong>Customer:</strong> ${escapeHtml(order.customer_name || 'Guest')}</div>
-            <div class="text-muted">
-              ${order.items?.map(item =>
-                `${Number(item.quantity)}x Dish ID:${Number(item.dish_id)}`
-              ).join(', ') || 'N/A'}
-              </div>
-              <small class="text-muted">Status: ${escapeHtml(order.status)} | ${escapeHtml(new Date(order.placed_at).toLocaleString())}</small>
-            </div>
-            <span class="badge bg-secondary">${escapeHtml(order.status)}</span>
-          </li>
-        `;
-      }).join('');
+    loadOrders();
   }
 
   async function processRefund(button, refundStatus) {
@@ -503,10 +443,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         body: JSON.stringify({
           refund_status: refundStatus,
           refund_amount: Number(order?.refund_amount || order?.total_amount || 0),
-          refund_reason: refundStatus === 'approved' ? 'Refund approved by the kitchen' : 'Refund rejected by the kitchen',
+          // An accepted refund keeps the customer's own reason.
+          refund_reason: refundStatus === 'rejected' ? 'Refund rejected by the kitchen' : '',
         }),
       });
-      window.ui.showToast(refundStatus === 'approved' ? 'Refund approved.' : 'Refund rejected.', 'success');
+      window.ui.showToast(refundStatus === 'rejected' ? 'Refund rejected.' : 'Marked as refunded.', 'success');
       await loadOrders();
     } catch (error) {
       window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to update refund.'), 'error');

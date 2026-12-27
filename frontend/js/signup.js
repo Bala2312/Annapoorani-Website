@@ -306,7 +306,7 @@
       });
       const fill = $('#meterFill');
       fill.style.width = value ? `${(passed / 6) * 100}%` : '0';
-      fill.style.backgroundPosition = `${100 - (passed / 6) * 100}% 0`;
+      fill.style.backgroundPosition = `${(passed / 6) * 100}% 0`;
       const match = $('#matchState');
       if (!confirm.value) { match.textContent = ''; match.className = 'su-avail'; }
       else if (confirm.value === value) { match.textContent = '✓ matches'; match.className = 'su-avail is-ok'; }

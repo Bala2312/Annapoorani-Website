@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 import json
 from datetime import datetime, timezone
 
+from app.core.business_time import business_service_date
 from app.core.config import PUBLIC_ORDERING_ENABLED, public_ordering_is_enabled
 from app.core.security import require_permission
 from app.models.business_config import BusinessSetting
@@ -143,7 +144,14 @@ def update_dish_menu_price(
     ).first()
     if item is None:
         raise HTTPException(status_code=404, detail="Dish is not on the active menu.")
-    item.unit_price = payload.unit_price.quantize(__import__("decimal").Decimal("0.01"))
+    new_price = payload.unit_price.quantize(Decimal("0.01"))
+    if item.unit_price != new_price:
+        # Same rule as "Open service": customers have already ordered at the shown price.
+        if menu.service_date >= business_service_date() and (
+            db.query(Order.id).filter(Order.daily_menu_id == menu.id).first() is not None
+        ):
+            raise HTTPException(status_code=409, detail="Menu prices cannot be changed after customers have ordered.")
+        item.unit_price = new_price
     db.commit()
     db.refresh(item)
     return {"status": "saved", "dish_id": dish_id, "unit_price": float(item.unit_price)}

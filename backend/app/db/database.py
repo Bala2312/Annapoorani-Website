@@ -8,13 +8,17 @@ from sqlalchemy.pool import NullPool
 from app.core.config import CLOUDFLARE_WORKERS, DATABASE_URL
 
 connect_args = {}
+pool_options = {}
 if DATABASE_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
+else:
+    # Room for a lunch rush; a request that still finds no connection fails fast.
+    pool_options = {"pool_size": 10, "max_overflow": 20, "pool_timeout": 10}
 
 engine = (
     None
     if CLOUDFLARE_WORKERS
-    else create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=connect_args)
+    else create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=connect_args, **pool_options)
 )
 _worker_database_url: ContextVar[str | None] = ContextVar("worker_database_url", default=None)
 _worker_engine = None

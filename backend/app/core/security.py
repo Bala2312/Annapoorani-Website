@@ -79,7 +79,9 @@ def verify_csrf_token(token: str) -> bool:
     return hmac.compare_digest(signature, expected)
 
 
-async def get_current_user(
+# Plain functions on purpose: they query the database, and doing that in an
+# async dependency blocks the event loop (the whole site) when the pool is busy.
+def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
@@ -93,7 +95,7 @@ async def get_current_user(
     return _get_user_from_token(token, db)
 
 
-async def get_optional_current_user(
+def get_optional_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
@@ -131,7 +133,7 @@ def _get_user_from_token(token: str, db: Session) -> User:
 
 
 def require_permission(permission: str):
-    async def dependency(current_user: User = Depends(get_current_user)):
+    def dependency(current_user: User = Depends(get_current_user)):
         role_name = current_user.role.name if current_user.role else "staff"
         if not has_permission(role_name, permission):
             raise HTTPException(

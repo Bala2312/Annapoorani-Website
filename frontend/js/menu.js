@@ -187,9 +187,8 @@ async function initializeMenu() {
         const card = button.closest('.food-card');
         if (!card) return;
         const warning = document.createElement('p');
-        warning.className = 'small mb-2';
-        warning.style.color = '#b42318';
-        warning.textContent = `Allergy match: ${allergyWarnings[dishId].join(', ')}`;
+        warning.className = 'ao-allergy mb-2';
+        warning.textContent = `⚠ Allergy alert: ${allergyWarnings[dishId].join(', ')}`;
         card.querySelector('.food-card-body')?.insertBefore(warning, card.querySelector('.food-card-meta'));
       });
     }

@@ -339,4 +339,19 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.api = { currentPagePath, loginPageFor, apiRequest, getAuthToken, setAuthToken, clearAuthToken, logoutCurrentUser, setRedirectAfterLogin, getRedirectAfterLogin, livePoll };
-window.ui = { showToast, sanitizeUserError, escapeHtml };
+// Order status in words a customer understands.
+function orderStatusText(status) {
+  const words = {
+    payment_pending: 'waiting for payment',
+    placed: 'received',
+    included_in_batch: 'in the kitchen queue',
+    confirmed: 'accepted, cooking',
+    preparing: 'cooking',
+    ready: 'packed',
+    out_for_delivery: 'out for delivery',
+    fulfilled: 'delivered',
+  };
+  return words[status] || String(status || '').replace(/_/g, ' ');
+}
+
+window.ui = { showToast, sanitizeUserError, escapeHtml, orderStatusText };

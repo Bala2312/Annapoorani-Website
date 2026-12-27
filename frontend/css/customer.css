@@ -108,7 +108,9 @@ body.cx:not(.cx-hero-page):not(.cx-menu-page) .cx-photo { filter: brightness(0.5
   transition: opacity 0.4s ease, transform 0.4s ease;
   pointer-events: none;
 }
-.cx-caption.is-on { opacity: 1; transform: none; pointer-events: auto; }
+.cx-caption.is-on { opacity: 1; transform: none; }
+/* On the menu the dish row fills the bottom, so the caption sits above it, clear of the Add buttons. */
+body.cx-menu-page .cx-caption { top: 104px; bottom: auto; }
 .cx-caption small { display: block; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: var(--cx-gold); }
 .cx-caption strong { display: block; font-family: var(--cx-serif); font-size: 26px; line-height: 1.1; color: #fff; margin: 2px 0; }
 .cx-caption span { font-family: var(--cx-serif); font-size: 20px; color: var(--cx-gold-light); }
@@ -551,3 +553,10 @@ body.cx .cx-reveal.is-in { opacity: 1; transform: none; }
   body.cx *, body.cx *::before, body.cx *::after { animation: none !important; transition: none !important; }
   body.cx .cx-reveal { opacity: 1; transform: none; }
 }
+
+/* ---------- allergy alert (menu, cart, checkout) ---------- */
+body.cx .ao-allergy { display: block; width: fit-content; margin: 4px 0; padding: 3px 9px; border-radius: 8px; background: #7f1d1d; color: #fff !important; font-size: 0.8rem; font-style: normal; font-weight: 600; }
+body.cx .account-shell .btn-outline-danger { color: #ffb4a8; border-color: #ff8a7a; }
+body.cx .account-shell .btn-outline-danger:hover { background: #b42318; color: #fff; }
+body.cx .account-shell .btn-outline-success { color: #c9f5d3; border-color: #5bd27a; }
+body.cx .account-shell .alert-success { background: #0f5a34; border-color: #5bd27a; color: #eafff0; }

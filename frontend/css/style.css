@@ -2816,3 +2816,5 @@ main td a:not(.btn):hover,
 .order-packed input:checked + .order-packed-box::after { transform: rotate(45deg) scale(1); }
 .order-packed input:focus-visible + .order-packed-box { outline: 3px solid rgba(212, 174, 59, 0.5); outline-offset: 2px; }
 .order-packed.is-packed { background: #e9f7ee; border-color: #1d6a3e; cursor: default; }
+
+.order-detail-allergy { padding: 0.4rem 0.6rem; border-radius: 8px; background: #fde8e6; color: #7f1d1d; font-weight: 600; }

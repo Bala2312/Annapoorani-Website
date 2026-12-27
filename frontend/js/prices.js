@@ -25,7 +25,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         packing_fee: Number(document.querySelector('#packingFee').value),
         service_fee: Number(document.querySelector('#serviceFee').value),
       },
-      public_ordering_enabled: false,
     };
     try {
       await window.api.apiRequest('/settings/operational', { method: 'PUT', body: JSON.stringify(payload) });

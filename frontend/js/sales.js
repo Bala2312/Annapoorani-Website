@@ -28,18 +28,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function render() {
     const orders = filteredOrders();
-    const gross = orders.reduce((sum, order) => sum + Number(order.gross_total || 0), 0);
-    const net = orders.reduce((sum, order) => sum + Number(order.net_total || 0), 0);
-    const refunds = gross - net;
-
-    document.querySelector('#salesOrderCount').textContent = String(orders.length);
-    document.querySelector('#salesGross').textContent = formatMoney(gross);
-    document.querySelector('#salesRefunds').textContent = formatMoney(refunds);
-    document.querySelector('#salesNet').textContent = formatMoney(net);
-
     const dailyRows = dateFilter.value
       ? ledger.daily_totals.filter((row) => row.date === dateFilter.value)
       : ledger.daily_totals;
+    // The cards add up the same day rows as the table (cancelled orders are not sales).
+    const total = (key) => dailyRows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+    document.querySelector('#salesOrderCount').textContent = String(orders.length);
+    document.querySelector('#salesGross').textContent = formatMoney(total('gross_sales'));
+    document.querySelector('#salesRefunds').textContent = formatMoney(total('refunds'));
+    document.querySelector('#salesNet').textContent = formatMoney(total('net_sales'));
     document.querySelector('#salesDailyRows').innerHTML = dailyRows.length
       ? dailyRows.map((row) => `
         <tr>

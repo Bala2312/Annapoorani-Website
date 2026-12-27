@@ -22,6 +22,9 @@
   }
   function save(next) {
     localStorage.setItem(KEY, JSON.stringify(next));
+    announce(next);
+  }
+  function announce(next) {
     const count = next.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
     document.querySelectorAll('.cart-count').forEach((badge) => {
       badge.textContent = String(count);
@@ -32,6 +35,10 @@
     });
     window.dispatchEvent(new CustomEvent('cart:changed', { detail: next }));
   }
+  // Another tab changed the cart: show the same items here before the customer pays.
+  window.addEventListener('storage', (event) => {
+    if (event.key === KEY || event.key === null) announce(items());
+  });
   function add(dishId, dishName, quantity = 1) {
     const next = items();
     const found = next.find((item) => Number(item.dishId) === Number(dishId));
@@ -56,6 +63,22 @@
     }
     return menuPromise;
   }
+  // Dishes that match the allergies saved in the customer's profile: { dishId: ['peanut'] }
+  let warningsPromise = null;
+  function allergyWarnings() {
+    if (!warningsPromise) {
+      let role = '';
+      try { role = JSON.parse(localStorage.getItem('ck_user') || '{}').role; } catch (error) { /* signed out */ }
+      warningsPromise = role === 'customer'
+        ? window.api.apiRequest('/customer/allergy-warnings').then((data) => data.warnings || {}).catch(() => { warningsPromise = null; return {}; })
+        : Promise.resolve({});
+    }
+    return warningsPromise;
+  }
+  const allergyNote = (warnings, dishId) => {
+    const found = warnings[String(dishId)];
+    return found && found.length ? `<em class="ao-allergy">⚠ Allergy alert: ${esc(found.join(', '))}</em>` : '';
+  };
   const isAddon = (dish) => /add[\s-]?on|extra|side/i.test(String(dish && dish.menu_label || ''));
   const imageOf = (dish, name) => (dish && dish.image_url) || FALLBACK_IMAGES[String(name || '').trim().toLowerCase()] || '/logo.jpg';
 
@@ -113,7 +136,7 @@
     const list = drawer.querySelector('[data-drawer-items]');
     const addons = drawer.querySelector('[data-drawer-addons]');
     const cart = items();
-    const menuItems = await menu();
+    const [menuItems, warnings] = await Promise.all([menu(), allergyWarnings()]);
     const byId = new Map(menuItems.map((dish) => [Number(dish.dish_id), dish]));
     let total = 0;
     list.innerHTML = cart.length ? cart.map((item) => {
@@ -122,12 +145,12 @@
       if (price != null) total += price * item.quantity;
       return `<article class="ao-line">
         <img src="${esc(imageOf(dish, item.dishName))}" alt="" />
-        <div class="ao-line-copy"><strong>${esc(item.dishName)}</strong><span>${price == null ? 'Not on today\'s menu' : `${money(price)} each`}</span></div>
+        <div class="ao-line-copy"><strong>${esc(item.dishName)}</strong><span>${price == null ? 'Not on today\'s menu' : `${money(price)} each`}</span>${allergyNote(warnings, item.dishId)}</div>
         <div class="ao-line-end">${stepper(item.dishId, item.quantity, item.dishName)}<b>${price == null ? '—' : money(price * item.quantity)}</b></div>
       </article>`;
     }).join('') : '<div class="ao-empty"><span aria-hidden="true">🍽️</span><p>Your cart is empty.</p><a href="/menu.html" class="ao-btn ao-btn-ghost">Browse the menu</a></div>';
     const inCart = new Set(cart.map((item) => Number(item.dishId)));
-    const extras = menuItems.filter((dish) => isAddon(dish) && dish.unit_price != null && !inCart.has(Number(dish.dish_id))).slice(0, 6);
+    const extras = menuItems.filter((dish) => isAddon(dish) && dish.unit_price != null && !inCart.has(Number(dish.dish_id)) && !warnings[String(dish.dish_id)]).slice(0, 6);
     addons.innerHTML = cart.length && extras.length ? `<h3>Make it a feast</h3><div class="ao-quick">${extras.map((dish) => `
       <button type="button" class="ao-quick-item" data-add-dish="${Number(dish.dish_id)}" data-dish-name="${esc(dish.dish_name)}">
         <span>${esc(dish.dish_name)}</span><b>+ ${money(dish.unit_price)}</b></button>`).join('')}</div>` : '';
@@ -151,7 +174,7 @@
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
 
-  window.annCart = { items, save, add, setQty, remove, qtyOf, menu, isAddon, imageOf, stepper, wireSteppers, money, esc, openDrawer: open, closeDrawer: () => drawer && close() };
+  window.annCart = { items, save, add, setQty, remove, qtyOf, menu, isAddon, imageOf, allergyWarnings, allergyNote, stepper, wireSteppers, money, esc, openDrawer: open, closeDrawer: () => drawer && close() };
 
   document.addEventListener('DOMContentLoaded', () => {
     // Every cart button in the header opens the drawer instead of jumping away.

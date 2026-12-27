@@ -87,7 +87,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const { orders = [] } = await window.api.apiRequest('/orders/mine');
     const orderSelect = document.querySelector('#ticketOrder');
-    orderSelect.innerHTML += orders.map((order) => `<option value="${Number(order.id)}">#${Number(order.id)} · ${esc(order.status)} · ${prettyDate(order.placed_at)}</option>`).join('');
+    orderSelect.innerHTML += orders.map((order) => `<option value="${Number(order.id)}">#${Number(order.id)} · ${esc(window.ui.orderStatusText(order.status))} · ${prettyDate(order.placed_at)}</option>`).join('');
   } catch (error) {
     status(window.ui.sanitizeUserError(error, 'Unable to load order list.'), 'warning');
   }

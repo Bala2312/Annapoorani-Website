@@ -1,6 +1,13 @@
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.core.business_time import iso_utc
 from app.models.notification import Notification
+
+
+def visible_to(user_id: int):
+    """The user's own notifications plus kitchen-wide ones (no user, e.g. stock shortages)."""
+    return or_(Notification.user_id == user_id, Notification.user_id.is_(None))
 
 
 class NotificationService:
@@ -37,7 +44,7 @@ class NotificationService:
     def list_notifications(db: Session, user_id: int | None = None):
         query = db.query(Notification)
         if user_id is not None:
-            query = query.filter(Notification.user_id.in_([user_id, None]))
+            query = query.filter(visible_to(user_id))
         rows = query.order_by(Notification.created_at.desc()).all()
         return [{
             "id": row.id,
@@ -48,5 +55,5 @@ class NotificationService:
             "entity_id": row.entity_id,
             "is_read": row.is_read,
             "status": "read" if row.is_read else "unread",
-            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "created_at": iso_utc(row.created_at),
         } for row in rows]

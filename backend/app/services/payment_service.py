@@ -192,7 +192,7 @@ def verify_checkout_payment(db: Session, order: Order, rzp_order_id: str, rzp_pa
 def expire_unpaid_orders(db: Session) -> int:
     now = datetime.now(timezone.utc)
     cutoff = (now - PAYMENT_WINDOW).replace(tzinfo=None)
-    stale = db.query(Order).filter(Order.status == PENDING_STATUS, Order.placed_at < cutoff).all()
+    stale = db.query(Order).filter(Order.status == PENDING_STATUS, Order.placed_at < cutoff).with_for_update(skip_locked=True).all()
     count = 0
     for order in stale:
         order.status = "cancelled"

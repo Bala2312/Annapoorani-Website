@@ -38,7 +38,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       <div class="row g-3 mb-3">
         <div class="col-md-3"><strong>Orders</strong><div>${Number(analysis.orders_count || 0)}</div></div>
         <div class="col-md-3"><strong>Revenue before GST</strong><div>${money(analysis.revenue_subtotal_excluding_gst)}</div></div>
-        <div class="col-md-3"><strong>GST (18%)</strong><div>${money(analysis.gst_amount)}</div></div>
+        <div class="col-md-3"><strong>GST${analysis.gst_rate_percent == null ? '' : ` (${Number(analysis.gst_rate_percent)}%)`}</strong><div>${money(analysis.gst_amount)}</div></div>
         <div class="col-md-3"><strong>Ingredient market cost</strong><div>${money(analysis.ingredient_market_cost)}</div></div>
       </div>
       <p class="mb-2"><strong>${profitMessage}</strong></p>
@@ -86,7 +86,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.querySelector('#chefLogStatus').textContent = statusText.chef_log_status || 'missing';
     }
     if (document.querySelector('#ordersCount')) {
-      document.querySelector('#ordersCount').textContent = summary.total_orders ?? 0;
+      document.querySelector('#ordersCount').textContent = summary.order_count ?? summary.total_orders ?? 0;
     }
 
     const rows = summary.to_use || [];
@@ -117,6 +117,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           </tr>
         `;
       }).join('');
+    }
+
+    const shortItems = rows.filter((row) => Number(row.shortage_quantity || 0) > 0).length;
+    if (document.querySelector('#stockAlertsValue')) {
+      document.querySelector('#stockAlertsValue').textContent = String(shortItems);
     }
 
     const alerts = [];
