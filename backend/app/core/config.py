@@ -164,9 +164,14 @@ ROLE_PERMISSIONS_JSON = os.getenv("ROLE_PERMISSIONS_JSON", "").strip()
 
 BUSINESS_TIMEZONE = os.getenv("BUSINESS_TIMEZONE", "Asia/Kolkata").strip()
 SERVICE_DAY_CUTOFF = os.getenv("SERVICE_DAY_CUTOFF", "00:00").strip()
-BUSINESS_PHONE = os.getenv("BUSINESS_PHONE", "").strip()
+# Shown to customers on the site and on bills. Admin Settings or these env vars override them.
+BUSINESS_PHONE = os.getenv("BUSINESS_PHONE", "").strip() or "+91 82488 65750"
 BUSINESS_EMAIL = os.getenv("BUSINESS_EMAIL", "").strip()
-BUSINESS_ADDRESS = os.getenv("BUSINESS_ADDRESS", "").strip()
+BUSINESS_ADDRESS = os.getenv("BUSINESS_ADDRESS", "").strip() or (
+    "Plot No. 57, 4th Street, West Side, Athithanar Nagar, Ayyapanthangal, Chennai 600056"
+)
+# Registration certificate number; must be printed on every bill.
+BUSINESS_FSSAI = os.getenv("BUSINESS_FSSAI", "").strip() or "22426072000588"
 BUSINESS_GSTIN = os.getenv("BUSINESS_GSTIN", "").strip()
 ADMIN_VERIFICATION_EMAIL = os.getenv(
     "ADMIN_VERIFICATION_EMAIL",

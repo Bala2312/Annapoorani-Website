@@ -1,0 +1,58 @@
+@import url("https://fonts.googleapis.com/css2?family=Noto+Serif+Tamil:wght@500;600&display=swap");
+
+/* About page. Colours and fonts come from customer.css (body.cx). */
+.ab [lang="ta"] { font-family: "Noto Serif Tamil", "Nirmala UI", "Latha", var(--cx-serif); }
+body.cx .ab p { font-size: 1.08rem; line-height: 1.7; }
+body.cx .ab .ab-heading { font-size: clamp(2.2rem, 4.6vw, 3.7rem); line-height: 1.04; margin: 0 0 1.2rem; text-wrap: balance; }
+
+.ab-hero { min-height: calc(100vh - 86px); display: flex; align-items: center; padding: 2.5rem 0 5rem; }
+body.cx .ab .ab-tamil { font-size: clamp(1.7rem, 3.6vw, 2.9rem); line-height: 1.5; margin: 0; color: var(--cx-gold-light) !important; }
+body.cx .ab .ab-title { font-size: clamp(3.2rem, 8vw, 6.8rem); line-height: 0.95; margin: 0.2rem 0 1.6rem; max-width: 8ch; }
+body.cx .ab .ab-lead { max-width: 30rem; margin-bottom: 1rem; color: var(--cx-cream) !important; text-shadow: 0 1px 14px rgba(3, 20, 12, 0.8); }
+.ab-lead em { font-family: var(--cx-serif); font-size: 1.25em; line-height: 1; color: #fff; }
+.ab-lead strong { color: var(--cx-gold-light); font-weight: 600; }
+.ab-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 2rem; }
+
+.ab-section { padding: clamp(4rem, 9vw, 7.5rem) 0; }
+.ab-sounds { background: linear-gradient(180deg, transparent, rgba(8, 39, 25, 0.95) 9rem); padding-top: 9rem; }
+.ab-sound-list { list-style: none; margin: 2.5rem 0 0; padding: 0; }
+.ab-sound-list li { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1rem 3rem; align-items: center; padding: 1.5rem 0; border-top: 1px solid var(--cx-line); }
+.ab-sound { font-family: var(--cx-serif); font-style: italic; font-weight: 600; font-size: clamp(2.6rem, 6.6vw, 5.4rem); line-height: 1; color: var(--cx-gold); transform-origin: left center; transition: color 0.3s, transform 0.3s; }
+.ab-sound-list li:hover .ab-sound { color: var(--cx-gold-light); transform: scale(1.03) rotate(-1deg); }
+.ab-sound-list p { margin: 0; max-width: 27rem; }
+
+/* The one bright section: the promise itself. */
+.ab-made { background: var(--cx-gold); }
+.ab-made-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2.5rem 4rem; align-items: start; }
+.ab-made-word { position: sticky; top: 8rem; }
+body.cx .ab-made-word h2 { font-size: clamp(5rem, 14vw, 11.5rem); font-weight: 700; line-height: 0.78; letter-spacing: -0.035em; margin: 0 0 1.8rem; color: var(--cx-forest); }
+body.cx .ab .ab-made p { color: var(--cx-forest) !important; }
+.ab-made-copy p + p { margin-top: 1.8rem; }
+.ab-made-copy strong { display: block; font-family: var(--cx-serif); font-size: 1.75rem; line-height: 1.15; font-weight: 700; margin-bottom: 0.35rem; }
+
+.ab-for { background: rgba(8, 39, 25, 0.96); }
+.ab-letter { max-width: 47rem; }
+body.cx .ab .ab-letter p { font-family: var(--cx-serif); font-size: clamp(1.45rem, 2.7vw, 2.05rem); line-height: 1.35; margin: 0 0 1.5rem; color: var(--cx-cream) !important; }
+body.cx .ab .ab-letter .ab-letter-end { font-style: italic; font-weight: 600; font-size: clamp(2rem, 4.2vw, 3.1rem); line-height: 1.15; margin: 2.6rem 0 0; color: var(--cx-gold-light) !important; }
+
+.ab-name { background: var(--cx-forest); }
+.ab-name-grid { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); gap: 3rem 5rem; align-items: center; }
+.ab-name-grid p { max-width: 34rem; }
+.ab-kolam { display: block; width: min(100%, 330px); margin: 0 auto; overflow: visible; }
+.ab-kolam circle { fill: var(--cx-gold); }
+.ab-kolam path { fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset 5s ease-in-out 0.3s; }
+.cx-reveal:not(.is-in) .ab-kolam path { stroke-dashoffset: 1; }
+
+.ab-visit { background: rgba(8, 39, 25, 0.8); }
+.ab-visit-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem 4rem; align-items: center; }
+
+@media (max-width: 991.98px) {
+  .ab-hero { align-items: flex-start; background: linear-gradient(180deg, rgba(8, 39, 25, 0.5), rgba(8, 39, 25, 0.72) 45%, rgba(8, 39, 25, 0.5) 75%, transparent); }
+  body.cx .ab-hero .btn-outline-primary { background: var(--cx-forest-3); }
+  .ab-made-grid, .ab-name-grid, .ab-visit-panel { grid-template-columns: minmax(0, 1fr); }
+  .ab-made-word { position: static; }
+}
+@media (max-width: 700px) {
+  .ab-sound-list li { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
+  .ab-kolam { width: 230px; }
+}

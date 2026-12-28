@@ -67,7 +67,7 @@
             <p><b>${esc(bill.customer_name || '')}</b><br>${esc(bill.customer_phone || '')}${bill.customer_email ? `<br>${esc(bill.customer_email)}` : ''}</p>
             <p>${esc(bill.delivery_address || 'Pickup at the kitchen')}</p>
             <h4>From our kitchen</h4>
-            <p>${esc(bill.kitchen_address || 'Sri Annapoorani Veg Delight kitchen')}${bill.kitchen_phone ? `<br>${esc(bill.kitchen_phone)}` : ''}</p>
+            <p>${esc(bill.kitchen_address || 'Sri Annapoorani Veg Delight kitchen')}${bill.kitchen_phone ? `<br>${esc(bill.kitchen_phone)}` : ''}${bill.fssai_number ? `<br>FSSAI Reg. No. ${esc(bill.fssai_number)}` : ''}</p>
           </section>
           <section>
             <h4>Your order</h4>

@@ -10,6 +10,7 @@ from app.core.config import (
     BUSINESS_ADDRESS,
     BUSINESS_CURRENCY,
     BUSINESS_EMAIL,
+    BUSINESS_FSSAI,
     BUSINESS_GSTIN,
     BUSINESS_PHONE,
     BUSINESS_TIMEZONE,
@@ -116,6 +117,7 @@ def render_order_invoice(
 <main class="sheet">
   <div class="top"><div><h1>{escape(BUSINESS_NAME)}</h1><p class="muted">{escape(kitchen_address)}</p>
     <p class="muted">{escape(contact_line)}</p>
+    <p class="muted">FSSAI Reg. No. {escape(BUSINESS_FSSAI)}</p>
     <p class="muted">{f"GSTIN: {escape(BUSINESS_GSTIN)}" if BUSINESS_GSTIN else ""}</p></div>
     <div><h1>Order Receipt</h1><p class="muted">Invoice / Order No. <strong>ORD-{order.id:06d}</strong></p><span class="status">{escape(order.status.replace("_", " ").title())}</span></div></div>
   <section class="meta"><div><h2>Order details</h2><p><strong>Date:</strong> {escape(date_text)}</p><p><strong>Time:</strong> {escape(time_text)}</p>
