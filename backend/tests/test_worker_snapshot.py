@@ -63,7 +63,16 @@ SCRIPT = textwrap.dedent(
     engine.dialect.initialize = initialize_while_another_request_connects
     engine.connect().close()
     assert second_request
-    assert hasattr(cw.Default, "scheduled")
+    # Cloudflare calls scheduled() with env=None; the bindings are on self.env.
+    used = []
+    async def record_env(env):
+        used.append(env)
+    real_jobs, cw._hourly_jobs = cw._hourly_jobs, record_env
+    entry = cw.Default()
+    entry.env = "bindings"
+    asyncio.run(entry.scheduled(None, None, None))
+    assert used == ["bindings"]
+    cw._hourly_jobs = real_jobs
     print("CONCURRENT-START-OK")
 
     cw._secrets_ready = False

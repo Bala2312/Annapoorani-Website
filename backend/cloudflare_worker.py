@@ -222,4 +222,4 @@ class Default(WorkerEntrypoint):
         return await _serve(request, self.env, self.ctx)
 
     async def scheduled(self, controller, env, ctx):
-        await _hourly_jobs(env)
+        await _hourly_jobs(self.env)  # the runtime passes env as None here
