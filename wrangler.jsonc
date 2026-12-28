@@ -31,10 +31,9 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["KitchenApi"] }
   ],
-  // The hourly job is started by the edge/ Worker. The empty list removes the
-  // schedule that earlier versions of this Worker had.
+  // Hourly: order-message retries, unpaid-order expiry, rate-limit clean-up.
   "triggers": {
-    "crons": []
+    "crons": ["0 * * * *"]
   },
   // Non-secret settings live in backend/worker_settings.py (baked into the
   // deploy-time snapshot). The public site is the edge/ Worker.

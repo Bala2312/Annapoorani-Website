@@ -2,7 +2,7 @@
 
 The public site is served by the small JavaScript Worker in edge/ (static files,
 security headers, short caching of public menu data). It forwards /api/* and the health
-routes to the KitchenApi Durable Object below, and calls its run_hourly().
+routes to the KitchenApi Durable Object below.
 
 Why a Durable Object: on Workers Free an ordinary Worker request gets 10 ms of
 CPU, which most requests to this app exceed; Cloudflare then resets the Worker
@@ -50,6 +50,31 @@ def _install_threadless_anyio_adapter() -> None:
 
 # Workers have no threads; FastAPI's synchronous handlers must run inline.
 _install_threadless_anyio_adapter()
+
+
+
+def _remove_sqlalchemy_first_connect_lock() -> None:
+    """Stop two requests arriving on a fresh start from freezing the API.
+
+    SQLAlchemy holds a threading.Lock while the first connection asks Postgres
+    for its version. Here that query suspends the request, so a second request
+    can reach the same lock on the same (only) thread, where waiting for it never
+    ends: it burns CPU until Cloudflare resets the API and every open request
+    fails. Without the lock the second request just repeats the harmless set-up.
+    """
+    from contextlib import nullcontext
+
+    from sqlalchemy.event.attr import _CompoundListener
+
+    # Named differently in the deployed 2.0.59 and the 2.0.35 used by the tests.
+    for name in ("_get_exec_once_mutex", "_memoized_attr__exec_once_mutex"):
+        if hasattr(_CompoundListener, name):
+            setattr(_CompoundListener, name, lambda self: nullcontext())
+            return
+    raise RuntimeError("SQLAlchemy changed its first-connect lock; review this workaround.")
+
+
+_remove_sqlalchemy_first_connect_lock()
 
 from app.main import app as _app  # noqa: E402  (captured in the snapshot)
 from app.core import config as _config  # noqa: E402
@@ -185,15 +210,16 @@ class KitchenApi(DurableObject):
     async def fetch(self, request):
         return await _serve(request, self.env, self.ctx)
 
-    async def run_hourly(self):
-        await _hourly_jobs(self.env)
-
 
 class Default(WorkerEntrypoint):
     """Direct access without the Durable Object (10 ms CPU on Workers Free).
 
-    Keeps an older edge Worker working while the two are being deployed.
+    Runs the hourly job, and keeps an older edge Worker working while the two
+    are being deployed or if the site has to be rolled back.
     """
 
     async def fetch(self, request):
         return await _serve(request, self.env, self.ctx)
+
+    async def scheduled(self, controller, env, ctx):
+        await _hourly_jobs(env)

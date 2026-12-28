@@ -19,9 +19,5 @@
       { "name": "KITCHEN_API", "class_name": "KitchenApi", "script_name": "annapoorani-api" }
     ]
   },
-  // Hourly: order-message retries, unpaid-order expiry, rate-limit clean-up.
-  "triggers": {
-    "crons": ["0 * * * *"]
-  },
   "observability": { "enabled": true }
 }

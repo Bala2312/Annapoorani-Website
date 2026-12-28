@@ -125,8 +125,4 @@ export default {
     ctx.waitUntil(cache.put(key, stored.clone()));
     return forBrowser(stored);
   },
-
-  async scheduled(controller, env) {
-    await kitchenApi(env).run_hourly();
-  },
 };

@@ -8,11 +8,9 @@ const { default: edge } = await import(`data:text/javascript,${encodeURIComponen
 
 const SITE = "https://annapoorani.bala-apps.workers.dev";
 let calls;
-let hourly;
 
 beforeEach(() => {
   calls = [];
-  hourly = 0;
   console.error = () => {};
   globalThis.caches = { default: { match: async () => undefined, put: async () => {}, delete: async () => true } };
 });
@@ -27,7 +25,6 @@ function env(failures, error = new Error("Durable Object was reset")) {
           if (calls.length <= failures) throw error;
           return Response.json({ ok: true });
         },
-        run_hourly: async () => { hourly += 1; },
       }),
     },
   };
@@ -65,9 +62,4 @@ test("an overloaded API is not hammered", async () => {
 test("the visitor address comes from Cloudflare, not the visitor", async () => {
   await send("/api/orders/mine", { headers: { "X-Visitor-IP": "6.6.6.6", "CF-Connecting-IP": "1.2.3.4" } }, env(0));
   assert.equal(calls[0].ip, "1.2.3.4");
-});
-
-test("the hourly schedule runs the API's hourly job", async () => {
-  await edge.scheduled({}, env(0));
-  assert.equal(hourly, 1);
 });

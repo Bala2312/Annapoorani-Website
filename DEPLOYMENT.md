@@ -179,7 +179,8 @@ The API runs inside one Durable Object (`KitchenApi` in
 `backend/cloudflare_worker.py`). On the free plan an ordinary Worker request
 gets 10 ms of CPU, which most API requests exceed; a Durable Object request gets
 30 seconds. The edge Worker calls the object directly, repeats reads and order
-placement if the object restarts mid-request, and starts the hourly job.
+placement if the object restarts mid-request. The hourly job belongs to the API
+Worker.
 
 Deploy the API Worker first, then check it through a temporary copy of the site
 before switching the real one:
@@ -189,12 +190,16 @@ npx wrangler deploy                                                          # A
 npx wrangler deploy --config edge/wrangler.jsonc --name annapoorani-check    # temporary copy that uses the Durable Object
 # read-only checks on the annapoorani-check URL, then:
 npx wrangler deploy --config edge/wrangler.jsonc                             # the real site
-npx wrangler delete --name annapoorani-check                                 # it has its own hourly schedule, so do not leave it
+npx wrangler delete --name annapoorani-check                                 # do not leave the copy online
 ```
 
 To go back, roll back the edge Worker only (`npx wrangler rollback --config
-edge/wrangler.jsonc`): the API Worker still answers the old route. The hourly job
-does not run while the old edge version is live.
+edge/wrangler.jsonc`): the API Worker still answers the old route.
+
+Always test a fresh start under load: restart `wrangler dev` (or deploy the copy)
+and make the very first API requests 5 at the same time. Requests that wait for a
+lock another suspended request holds never finish, and the object is reset after
+30 s of CPU. This only shows before the first connection has completed.
 
 Free limits that still apply: 100,000 API requests a day (resets 05:30 India
 time), and Neon's 100 CU-hours a month, which is about 400 hours of the database

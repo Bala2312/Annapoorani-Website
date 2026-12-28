@@ -47,6 +47,25 @@ SCRIPT = textwrap.dedent(
     assert seen["client"] == ("1.2.3.4", 0)
     cw._app = real_app
 
+    # Two requests on a fresh start: the second connects while the first is
+    # suspended in the middle of SQLAlchemy's first-connection set-up, on the
+    # same thread. If the lock is back, this hangs and the subprocess times out.
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import NullPool
+    engine = create_engine("sqlite://", poolclass=NullPool)
+    initialize = engine.dialect.initialize
+    second_request = []
+    def initialize_while_another_request_connects(connection):
+        if not second_request:
+            second_request.append(True)
+            engine.connect().close()
+        initialize(connection)
+    engine.dialect.initialize = initialize_while_another_request_connects
+    engine.connect().close()
+    assert second_request
+    assert hasattr(cw.Default, "scheduled")
+    print("CONCURRENT-START-OK")
+
     cw._secrets_ready = False
     class Weak:
         SECRET_KEY = ""
@@ -73,8 +92,9 @@ def test_worker_imports_without_secrets_and_injects_them():
         env={**env, "PYTHONPATH": str(BACKEND)},
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=60,
     )
     assert result.returncode == 0, result.stderr[-2000:]
+    assert "CONCURRENT-START-OK" in result.stdout
     assert "SNAPSHOT-OK" in result.stdout
     assert "REFUSED-WITHOUT-SECRETS" in result.stdout
