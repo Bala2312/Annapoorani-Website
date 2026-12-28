@@ -1,4 +1,5 @@
 /* Pay page for WhatsApp orders: logo colours (deep green, gold, cream). */
+*, *::before, *::after { box-sizing: border-box; }
 body.pay-page { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 1.25rem;
   background: radial-gradient(circle at top, #0b4527, #04301a 70%); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #04301a; }
 .pay-card { width: 100%; max-width: 420px; background: #fbf6ea; border-radius: 22px; padding: 1.6rem 1.4rem; text-align: center;
@@ -20,3 +21,4 @@ body.pay-page { min-height: 100vh; margin: 0; display: grid; place-items: center
 .pay-copy { justify-self: center; border: 1px solid #0b4527; background: transparent; color: #0b4527; border-radius: 8px; padding: 0.2rem 0.9rem; }
 .pay-error { color: #8b1a1a; background: #fde8e8; border-radius: 10px; padding: 0.7rem; }
 .pay-done { background: #e6f4ea; color: #0b4527; border-radius: 10px; padding: 0.8rem; font-weight: 600; margin-bottom: 0.6rem; }
+.d-none { display: none !important; }

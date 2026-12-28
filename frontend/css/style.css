@@ -2827,3 +2827,5 @@ main td a:not(.btn):hover,
 .order-upi-wait .small { color: #8a6a12; }
 .wa-waitlist { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; padding: 0.6rem 0.85rem;
   border-radius: 10px; border: 1px solid var(--border); background: var(--surface); margin-bottom: 0.75rem; }
+.order-upi-wait [data-payment-received] { background: #0b4527; color: #f1d65a; border: 1px solid #d4ae3b; font-weight: 600; }
+.order-upi-wait [data-payment-received]:hover, .order-upi-wait [data-payment-received]:focus { background: #1d6a3e; color: #fff; }
