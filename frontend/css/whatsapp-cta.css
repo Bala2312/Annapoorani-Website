@@ -1,0 +1,10 @@
+/* Floating "Send HI on WhatsApp" button (logo green + gold). */
+.wa-cta { position: fixed; right: 16px; bottom: 16px; z-index: 1040; display: flex; align-items: center; gap: 0.55rem;
+  padding: 0.55rem 0.95rem 0.55rem 0.65rem; border-radius: 999px; background: #04301a; color: #f1d65a; text-decoration: none;
+  border: 2px solid #d4ae3b; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); font-family: inherit; }
+.wa-cta:hover, .wa-cta:focus { background: #0b4527; color: #fff; }
+.wa-cta-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #25d366; font-size: 1.2rem; }
+.wa-cta-text { display: grid; line-height: 1.15; }
+.wa-cta-text strong { font-size: 0.95rem; }
+.wa-cta-text small { font-size: 0.72rem; color: #fbf6ea; opacity: 0.85; }
+@media (max-width: 480px) { .wa-cta { right: 10px; bottom: 10px; } .wa-cta-text small { display: none; } }

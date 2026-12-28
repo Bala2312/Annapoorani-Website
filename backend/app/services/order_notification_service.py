@@ -62,7 +62,24 @@ def enqueue_order_notifications(db: Session, order: Order, event: str) -> tuple[
             initial_delivery["email"] = "queued"
         else:
             initial_delivery["email"] = "disabled" if email and not email_enabled else "no_recipient"
-        if phone and sms_enabled:
+        from_whatsapp = (order.source or "website") == "whatsapp"
+        if from_whatsapp and phone:
+            # WhatsApp orders get their updates in the same chat (free inside
+            # the 24-hour window). The bot already sent the bill on "received".
+            if not event.startswith("received"):
+                from app.services.whatsapp_service import order_update_text
+
+                row = OrderNotificationOutbox(
+                    order_id=order.id,
+                    channel="whatsapp",
+                    recipient="".join(ch for ch in phone if ch.isdigit()),
+                    body=order_update_text(order, event),
+                )
+                db.add(row)
+                db.flush()
+                outbox_ids.append(row.id)
+                initial_delivery["whatsapp"] = "queued"
+        elif phone and sms_enabled:
             row = OrderNotificationOutbox(
                 order_id=order.id,
                 channel="sms",
@@ -159,6 +176,12 @@ def _send_notification(
         )
     elif channel == "sms":
         SMSService.send_message(recipient, body)
+    elif channel == "whatsapp":
+        import asyncio
+
+        from app.services import whatsapp_service
+
+        asyncio.run(whatsapp_service.send_messages([whatsapp_service.text(recipient, body)]))
     else:
         raise ValueError(f"Unsupported order notification channel: {channel}")
 
@@ -238,7 +261,7 @@ def dispatch_due_order_notifications(db: Session, limit: int = 100) -> dict[str,
 
 
 async def dispatch_due_order_notifications_cloudflare(db: Session, worker_env) -> dict[str, int]:
-    claimed = _claim_order_notifications(db, channels=["email", "sms"], limit=10)
+    claimed = _claim_order_notifications(db, channels=["email", "sms", "whatsapp"], limit=10)
     processed: dict[int, str] = {}
     for outbox_id, _, recipient, subject, body, html_body, attempts in claimed:
         row = db.get(OrderNotificationOutbox, outbox_id)
@@ -255,6 +278,10 @@ async def dispatch_due_order_notifications_cloudflare(db: Session, worker_env) -
                 )
             elif row.channel == "sms":
                 await SMSService.send_message_async(recipient, body, worker_env)
+            elif row.channel == "whatsapp":
+                from app.services import whatsapp_service
+
+                await whatsapp_service.send_messages([whatsapp_service.text(recipient, body)])
             else:
                 raise ValueError(f"Unsupported order notification channel: {row.channel}")
         except Exception as exc:

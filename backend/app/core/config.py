@@ -188,6 +188,28 @@ PAYMENT_MODE = os.getenv("PAYMENT_MODE", "unconfigured").strip().lower()
 RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
 RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
 RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
+# WhatsApp ordering bot (Meta WhatsApp Cloud API). Secrets on Cloudflare,
+# injected per isolate, so read them through whatsapp_configured()/the module.
+WHATSAPP_ACCESS_TOKEN = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
+WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "").strip()
+WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "").strip()
+WHATSAPP_GRAPH_VERSION = os.getenv("WHATSAPP_GRAPH_VERSION", "v23.0").strip()
+# Approved marketing template for "we're live again" (paid per message, optional).
+WHATSAPP_LIVE_TEMPLATE = os.getenv("WHATSAPP_LIVE_TEMPLATE", "").strip()
+WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en").strip()
+
+
+def whatsapp_configured() -> bool:
+    import sys
+
+    module = sys.modules[__name__]
+    return bool(
+        module.WHATSAPP_ACCESS_TOKEN
+        and module.WHATSAPP_PHONE_NUMBER_ID
+        and module.WHATSAPP_APP_SECRET
+        and module.WHATSAPP_VERIFY_TOKEN
+    )
 
 
 def razorpay_configured() -> bool:

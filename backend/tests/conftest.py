@@ -92,6 +92,8 @@ def db():
         db.query(ServiceReconciliation).delete()
         db.query(StockConsumption).delete()
         db.query(ProductionBatch).delete()
+        from app.models.whatsapp import WhatsAppSession
+        db.query(WhatsAppSession).delete()
         db.query(OrderItem).delete()
         db.query(OrderNotificationOutbox).delete()
         db.query(Order).delete()

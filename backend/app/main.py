@@ -35,6 +35,7 @@ from app.api.contact import router as contact_router
 from app.api.policies import router as policies_router
 from app.api.customer import router as customer_router
 from app.api.support import router as support_router
+from app.api.whatsapp import router as whatsapp_router
 from app.core.config import (
     APP_ENV,
     CLOUDFLARE_WORKERS,
@@ -212,6 +213,7 @@ app.include_router(sop_router, prefix="/api/sop", tags=["sop"])
 app.include_router(menu_router, prefix="/api/menu", tags=["menu"])
 app.include_router(orders_router, prefix="/api/orders", tags=["orders"])
 app.include_router(payments_router, prefix="/api/payments", tags=["payments"])
+app.include_router(whatsapp_router, prefix="/api/whatsapp", tags=["whatsapp"])
 app.include_router(production_router, prefix="/api/production", tags=["production"])
 app.include_router(chef_log_router, prefix="/api/chef-log", tags=["chef_log"])
 app.include_router(reconciliation_router, prefix="/api/reconciliation", tags=["reconciliation"])

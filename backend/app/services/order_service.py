@@ -307,6 +307,7 @@ class OrderService:
                 "payment_status": order.payment_status,
                 "payment_provider": order.payment_provider,
                 "payment_reference": order.payment_reference,
+                "source": order.source or "website",
                 "refund_status": order.refund_status,
                 "refund_amount": float(order.refund_amount or 0),
                 "refund_reason": order.refund_reason,

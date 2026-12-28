@@ -20,8 +20,10 @@ from app.models.user import AdminMFAChallenge, AuthThrottle, EmailOTPChallenge, 
 from app.models.customer_profile import CustomerAddress, CustomerProfile
 from app.models.support import SupportTicket, TicketAttachment, TicketMessage
 from app.models.yield_log import WasteDecomposition, YieldEntry
+from app.models.whatsapp import WhatsAppSession
 
 __all__ = [
+    "WhatsAppSession",
     "Role",
     "User",
     "CustomerProfile",

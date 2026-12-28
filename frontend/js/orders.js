@@ -203,22 +203,26 @@ document.addEventListener('DOMContentLoaded', async () => {
         .join(' · ');
       const money = (value) => (value == null ? '—' : `₹${Number(value).toFixed(2)}`);
       const when = (value) => (value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+      // WhatsApp orders pay by UPI link; the kitchen confirms once the money arrives.
+      const awaitingUpi = (order) => order.source === 'whatsapp' && order.payment_status !== 'paid'
+        && !['cancelled', 'payment_pending'].includes(order.status) && order.id !== 'draft';
       orderListEl.innerHTML = displayOrders.length ? displayOrders.map((order) => `
-        <li class="list-group-item order-detail-card" data-order-card="${escapeHtml(String(order.id))}">
+        <li class="list-group-item order-detail-card ${order.source === 'whatsapp' ? 'order-from-whatsapp' : ''}" data-order-card="${escapeHtml(String(order.id))}">
           <div class="order-detail-head">
             <div>
               <div class="order-detail-id">${order.id === 'draft' ? 'Draft order' : `Order #${Number(order.id)}`}</div>
               <div class="small text-muted">${escapeHtml(when(order.placed_at))}</div>
             </div>
             <div class="order-detail-badges">
+              ${order.source === 'whatsapp' ? '<span class="badge order-badge-whatsapp">WhatsApp order</span>' : ''}
               <span class="badge bg-secondary">${escapeHtml(String(order.status).replaceAll('_', ' '))}</span>
               ${order.payment_status ? `<span class="badge ${order.payment_status === 'paid' ? 'bg-success' : 'bg-warning text-dark'}">${escapeHtml(order.payment_status)}</span>` : ''}
-              ${order.payment_provider ? `<span class="badge bg-light text-dark border">${escapeHtml(({ cash: 'Cash on delivery', upi: 'UPI on delivery', razorpay: 'Online (Razorpay)', manual: 'Pay on delivery' })[order.payment_provider] || order.payment_provider)}</span>` : ''}
+              ${order.payment_provider ? `<span class="badge bg-light text-dark border">${escapeHtml(({ cash: 'Cash on delivery', upi: 'UPI on delivery', razorpay: 'Online (Razorpay)', manual: 'Pay on delivery', upi_link: 'UPI link' })[order.payment_provider] || order.payment_provider)}</span>` : ''}
             </div>
           </div>
           <div class="order-detail-grid">
             <div><span class="order-detail-label">Customer</span>${escapeHtml(order.customer_name || 'Guest')}</div>
-            <div><span class="order-detail-label">Phone</span>${order.customer_phone ? `<a href="tel:${escapeHtml(order.customer_phone)}">${escapeHtml(order.customer_phone)}</a>` : '—'}</div>
+            <div><span class="order-detail-label">Phone</span>${order.customer_phone ? `<a href="tel:${escapeHtml(order.customer_phone)}">${escapeHtml(order.customer_phone)}</a>` : '—'}${order.source === 'whatsapp' && order.customer_phone ? ` · <a href="https://wa.me/${escapeHtml(String(order.customer_phone).replace(/\D/g, ''))}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>
             <div><span class="order-detail-label">Email</span>${order.customer_email ? escapeHtml(order.customer_email) : '—'}</div>
             <div><span class="order-detail-label">Confirmation</span>${escapeHtml(order.confirmation_status || '—')}</div>
             <div class="order-detail-wide"><span class="order-detail-label">Delivery address</span>${order.delivery_address ? escapeHtml(order.delivery_address) : 'Pickup / not provided'}</div>
@@ -244,8 +248,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             </tfoot>`}
           </table>
           </div>
+          ${awaitingUpi(order) ? `
+            <div class="order-upi-wait">
+              <div><strong>Waiting for UPI payment of ${money(order.total_amount)}</strong>
+                <div class="small">${order.payment_reference ? `Customer sent: ${escapeHtml(order.payment_reference)}` : 'Check your UPI app for this amount, then confirm.'}</div></div>
+              <button type="button" class="btn btn-sm btn-success" data-payment-received="${Number(order.id)}">Payment received · confirm order</button>
+            </div>` : ''}
           <div class="order-detail-actions">
-            ${['placed', 'included_in_batch'].includes(order.status) && order.id !== 'draft'
+            ${['placed', 'included_in_batch'].includes(order.status) && order.id !== 'draft' && !awaitingUpi(order)
               ? `<button type="button" class="btn btn-sm btn-success mt-2" data-confirm-order="${Number(order.id)}">Accept order</button>`
               : ''}
             ${order.id !== 'draft' && ['confirmed', 'preparing', 'ready', 'out_for_delivery', 'delivered', 'fulfilled'].includes(order.status) ? `
@@ -273,6 +283,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         </li>
       `).join('') : '<li class="list-group-item">No orders yet for this service</li>';
 
+      orderListEl.querySelectorAll('[data-payment-received]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            await window.api.apiRequest(`/orders/${encodeURIComponent(button.dataset.paymentReceived)}/payment-received`, {
+              method: 'POST',
+              body: JSON.stringify({}),
+            });
+            window.ui.showToast(`Payment received. Order #${button.dataset.paymentReceived} is confirmed and the customer is told on WhatsApp.`, 'success');
+            await loadOrders();
+          } catch (error) {
+            window.ui.showToast(window.ui.sanitizeUserError(error, 'Unable to confirm the payment.'), 'error');
+            button.disabled = false;
+          }
+        });
+      });
       orderListEl.querySelectorAll('[data-confirm-order]').forEach((button) => {
         button.addEventListener('click', async () => {
           button.disabled = true;

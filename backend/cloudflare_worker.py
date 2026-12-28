@@ -172,7 +172,7 @@ async def _serve(request, env, ctx):
     token = bind_hyperdrive(env.HYPERDRIVE)
     try:
         response = await asgi.fetch(_app_with_client_ip, request, env, ctx)
-        if str(request.method).upper() == "POST" and path.startswith(("/api/orders", "/api/payments")):
+        if str(request.method).upper() == "POST" and path.startswith(("/api/orders", "/api/payments", "/api/whatsapp")):
             # Send order emails/SMS right away instead of waiting for the hourly job.
             await _dispatch_order_notifications(env)
         return response

@@ -35,6 +35,8 @@ class Order(Base):
     refund_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     refund_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Where the order came from: "website" or "whatsapp".
+    source: Mapped[str] = mapped_column(String(20), default="website", server_default="website", nullable=False)
 
     daily_menu: Mapped["DailyMenu"] = relationship(back_populates="orders")
     user: Mapped["User"] = relationship(back_populates="orders")

@@ -25,6 +25,7 @@ from app.core.config import (
     PUBLIC_ORDERING_ENABLED,
     public_ordering_is_enabled,
     razorpay_configured,
+    whatsapp_configured,
     SERVICE_DAY_CUTOFF,
     SMS_CONFIGURED,
     SMS_PROVIDER,
@@ -48,6 +49,11 @@ class SettingsUpdate(BaseModel):
     business_phone: str = Field(default="", max_length=30)
     business_email: str = Field(default="", max_length=255)
     kitchen_address: str = Field(default="", max_length=300)
+    # UPI pay link sent to WhatsApp customers (the kitchen confirms each payment).
+    upi_id: str = Field(default="", max_length=100, pattern=r"^$|^[A-Za-z0-9._-]{2,256}@[A-Za-z0-9.-]{2,64}$")
+    upi_payee_name: str = Field(default="", max_length=100)
+    # Shown as "Send HI to order on WhatsApp" once the bot is connected.
+    whatsapp_order_number: str = Field(default="", max_length=20, pattern=r"^$|^\+?[0-9 ]{10,16}$")
     gst_rate: float = Field(default=18, ge=0, le=100)
     delivery_fee: float = Field(default=0, ge=0)
     extra_fees: dict = Field(default_factory=dict)
@@ -70,6 +76,9 @@ def public_settings(db: Session = Depends(get_db)):
         "business_phone": saved.get("business_phone") or BUSINESS_PHONE or None,
         "business_email": saved.get("business_email") or BUSINESS_EMAIL or None,
         "kitchen_address": saved.get("kitchen_address") or BUSINESS_ADDRESS or None,
+        "whatsapp_order_number": (
+            "".join(ch for ch in (saved.get("whatsapp_order_number") or "918248865750") if ch.isdigit()) or None
+        ) if whatsapp_configured() else None,
         "fssai_number": BUSINESS_FSSAI,
         "order_confirmation_mode": saved.get("order_confirmation_mode") or ORDER_CONFIRMATION_MODE,
         "payment_mode": saved.get("payment_mode") or PAYMENT_MODE,

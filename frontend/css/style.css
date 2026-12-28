@@ -2818,3 +2818,12 @@ main td a:not(.btn):hover,
 .order-packed.is-packed { background: #e9f7ee; border-color: #1d6a3e; cursor: default; }
 
 .order-detail-allergy { padding: 0.4rem 0.6rem; border-radius: 8px; background: #fde8e6; color: #7f1d1d; font-weight: 600; }
+
+/* WhatsApp orders (Dec 2026): green edge, badge, and the "waiting for UPI" strip. */
+.order-detail-card.order-from-whatsapp { border-left: 5px solid #25d366 !important; }
+.order-detail-badges .badge.order-badge-whatsapp { background: #25d366; color: #04301a; text-transform: none; }
+.order-upi-wait { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  margin: 0.5rem 0; padding: 0.65rem 0.85rem; border-radius: 10px; background: #fbf6ea; border: 1px solid #d4ae3b; color: #04301a; }
+.order-upi-wait .small { color: #8a6a12; }
+.wa-waitlist { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; padding: 0.6rem 0.85rem;
+  border-radius: 10px; border: 1px solid var(--border); background: var(--surface); margin-bottom: 0.75rem; }

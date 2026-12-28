@@ -82,6 +82,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.querySelector('#settingEmail').value = saved.business_email || config.business_contact?.email || '';
     const kitchenAddress = document.querySelector('#settingKitchenAddress');
     if (kitchenAddress) kitchenAddress.value = saved.kitchen_address || '';
+    const upiId = document.querySelector('#settingUpiId');
+    if (upiId) upiId.value = saved.upi_id || 'anulavanya2026@oksbi';
+    const upiPayee = document.querySelector('#settingUpiPayee');
+    if (upiPayee) upiPayee.value = saved.upi_payee_name || 'Sri Annapoorani Veg Delight';
+    const whatsappNumber = document.querySelector('#settingWhatsappNumber');
+    if (whatsappNumber) whatsappNumber.value = saved.whatsapp_order_number || '+91 82488 65750';
     document.querySelector('#settingPaymentMode').value = saved.payment_mode || config.ordering?.payment_mode || 'unconfigured';
     document.querySelector('#settingConfirmationMode').value = saved.order_confirmation_mode || config.ordering?.confirmation_mode || 'unconfigured';
     document.querySelector('#settingDomain').value = saved.domain || '';
@@ -97,6 +103,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         business_phone: document.querySelector('#settingPhone').value.trim(),
         business_email: document.querySelector('#settingEmail').value.trim(),
         kitchen_address: (document.querySelector('#settingKitchenAddress')?.value || '').trim(),
+        upi_id: (document.querySelector('#settingUpiId')?.value || '').trim(),
+        upi_payee_name: (document.querySelector('#settingUpiPayee')?.value || '').trim(),
+        whatsapp_order_number: (document.querySelector('#settingWhatsappNumber')?.value || '').trim(),
         payment_mode: document.querySelector('#settingPaymentMode').value,
         order_confirmation_mode: document.querySelector('#settingConfirmationMode').value,
         domain: document.querySelector('#settingDomain').value.trim(),

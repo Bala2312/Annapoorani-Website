@@ -748,6 +748,40 @@ def update_payment(
     return {"status": "saved", "order_id": order.id, "payment_status": order.payment_status, "notification_delivery": delivery}
 
 
+class PaymentReceivedRequest(BaseModel):
+    payment_reference: str = Field(default="", max_length=150)
+
+
+@router.post("/{order_id}/payment-received")
+def payment_received(
+    order_id: int,
+    payload: PaymentReceivedRequest,
+    db: Session = Depends(get_db),
+    _: object = Depends(require_permission("orders")),
+):
+    """The kitchen saw the UPI payment: mark it paid and confirm the order in one tap."""
+    order = _locked_order(db, Order.id == order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.payment_status == "paid":
+        db.rollback()
+        return {"status": order.status, "order_id": order.id, "payment_status": "paid", "notification_delivery": {}}
+    if order.status in {"cancelled", payment_service.PENDING_STATUS}:
+        raise HTTPException(status_code=409, detail="This order is not waiting for a payment.")
+    order.payment_status = "paid"
+    if payload.payment_reference.strip():
+        order.payment_reference = payload.payment_reference.strip()
+    event = "payment paid"
+    if order.status in {"placed", "included_in_batch"}:
+        order.status = "confirmed"
+        order.confirmation_status = "confirmed"
+        order.confirmed_at = datetime.now(timezone.utc)
+        order.status_updated_at = order.confirmed_at
+        event = "payment received; order confirmed"
+    delivery = _commit_order_event(db, order, event)
+    return {"status": order.status, "order_id": order.id, "payment_status": order.payment_status, "notification_delivery": delivery}
+
+
 @router.post("/{order_id}/refund")
 def update_refund(
     order_id: int,
