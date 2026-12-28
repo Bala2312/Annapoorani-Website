@@ -211,7 +211,28 @@ function sanitizeUserError(error, fallback = 'Unable to complete this request. P
   return raw;
 }
 
-async function apiRequest(path, options = {}) {
+// Reads are repeated quietly when the server or the phone's connection drops
+// for a moment. Writes are not, unless the caller passes repeatSafe because the
+// server recognises a repeat (placing an order).
+const REPEAT_DELAYS_MS = [700, 2000];
+
+async function fetchWithRepeat(url, init, repeatable) {
+  for (let attempt = 0; ; attempt += 1) {
+    const last = !repeatable || attempt >= REPEAT_DELAYS_MS.length;
+    try {
+      const response = await fetch(url, init);
+      const json = (response.headers.get('content-type') || '').includes('json');
+      // A 503 with a JSON answer to a write is the kitchen's own reply ("ordering is off").
+      const dropped = [502, 503, 504].includes(response.status) && (init.method === 'GET' || !json);
+      if (last || !dropped) return response;
+    } catch (error) {
+      if (last || (init.signal && init.signal.aborted)) throw error;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, REPEAT_DELAYS_MS[attempt]));
+  }
+}
+
+async function apiRequest(path, { repeatSafe = false, ...options } = {}) {
   localStorage.removeItem('ck_token');
   const method = String(options.method || 'GET').toUpperCase();
   const headers = {
@@ -235,11 +256,12 @@ async function apiRequest(path, options = {}) {
   const normalizedPath = normalizeApiPath(path);
   const requestUrl = `${API_BASE_URL}${normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`}`;
 
-  const response = await fetch(requestUrl, {
+  const response = await fetchWithRepeat(requestUrl, {
     ...options,
+    method,
     credentials: 'same-origin',
     headers,
-  });
+  }, method === 'GET' || repeatSafe);
 
   let payload = null;
   try {

@@ -39,6 +39,7 @@ jobs:
       - name: Run Node syntax checks
         run: |
           for file in frontend/js/*.js; do node --check "$file"; done
+      - run: node --test edge/test/*.test.mjs
       - name: Run fresh SQLite regression suite
         env:
           APP_ENV: test

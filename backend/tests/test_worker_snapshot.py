@@ -15,6 +15,7 @@ SCRIPT = textwrap.dedent(
     class WorkerEntrypoint:  # stand-in for the Cloudflare SDK
         pass
     workers.WorkerEntrypoint = WorkerEntrypoint
+    workers.DurableObject = type("DurableObject", (), {})
     workers.asgi = types.SimpleNamespace(fetch=None)
     sys.modules["workers"] = workers
 
@@ -32,6 +33,19 @@ SCRIPT = textwrap.dedent(
     assert mfa.MFA_ENCRYPTION_KEY == "m" * 48
     token = security.create_access_token("someone")
     assert security.decode_access_token(token)["sub"] == "someone" if hasattr(security, "decode_access_token") else True
+
+    # The free plan's 10 ms limit applies to Default, so the API must be offered
+    # as a Durable Object too, and the app must see each visitor's own address.
+    assert issubclass(cw.KitchenApi, workers.DurableObject)
+    import asyncio
+    seen = {}
+    async def probe(scope, receive, send):
+        seen.update(scope)
+    real_app, cw._app = cw._app, probe
+    asyncio.run(cw._app_with_client_ip(
+        {"type": "http", "headers": [(b"x-visitor-ip", b"1.2.3.4")]}, None, None))
+    assert seen["client"] == ("1.2.3.4", 0)
+    cw._app = real_app
 
     cw._secrets_ready = False
     class Weak:

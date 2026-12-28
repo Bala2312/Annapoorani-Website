@@ -1,11 +1,19 @@
 """Cloudflare Python Worker for the API (annapoorani-api).
 
 The public site is served by the small JavaScript Worker in edge/ (static files,
-security headers, short caching of public menu data). It forwards /api/* and the
-health routes here through a service binding.
+security headers, short caching of public menu data). It forwards /api/* and the health
+routes to the KitchenApi Durable Object below, and calls its run_hourly().
 
-Workers Free allows ~10 ms of CPU per request. Importing FastAPI, SQLAlchemy and
-the app costs ~2 s, so it all happens at module level below: Python Workers run
+Why a Durable Object: on Workers Free an ordinary Worker request gets 10 ms of
+CPU, which most requests to this app exceed; Cloudflare then resets the Worker
+and every page open at that moment fails. A Durable Object request gets 30 s on
+the same free plan. There is exactly one object ("main"), so its running time
+(at most 86,400 s x 0.128 GB, about 11,100 GB-s a day) stays inside the free
+13,000 GB-s a day. Do not add a second always-busy object. It stores nothing:
+all data stays in Postgres.
+
+Importing FastAPI, SQLAlchemy and the app costs ~2 s, so it all happens at
+module level below: Python Workers run
 module-level code once at deploy time and store the result in a memory snapshot,
 so requests start with the app already built. Settings come from
 worker_settings.py for that reason; only secrets are read per isolate.
@@ -14,7 +22,7 @@ import os
 import sys
 from urllib.parse import urlsplit
 
-from workers import WorkerEntrypoint
+from workers import DurableObject, WorkerEntrypoint
 from workers import asgi
 
 from worker_settings import SECRET_NAMES, WORKER_VARS
@@ -112,47 +120,80 @@ async def _dispatch_order_notifications(env) -> None:
             await dispatch_due_order_notifications_cloudflare(db, env)
         finally:
             db.close()
-    except Exception as exc:  # the hourly cron retries anything left pending
+    except Exception as exc:  # the hourly job retries anything left pending
         print(f"Order notification dispatch deferred: {type(exc).__name__}")
 
 
-class Default(WorkerEntrypoint):
-    async def fetch(self, request):
-        _inject_secrets(self.env)
-        path = urlsplit(str(request.url)).path
-        if not (path.startswith("/api/") or path in _BACKEND_PATHS):
-            from js import Response
+async def _app_with_client_ip(scope, receive, send):
+    """Give the app the visitor's address; the Workers ASGI adapter leaves it out.
 
-            return Response.new("Not found", status=404)
-        token = bind_hyperdrive(self.env.HYPERDRIVE)
-        try:
-            response = await asgi.fetch(_app, request, self.env, self.ctx)
-            if str(request.method).upper() == "POST" and path.startswith(("/api/orders", "/api/payments")):
-                # Send order emails/SMS right away instead of waiting for the cron.
-                await _dispatch_order_notifications(self.env)
-            return response
-        finally:
-            reset_hyperdrive(token)
+    Without it every customer shares one rate-limit allowance. The edge Worker
+    always overwrites this header, and this Worker has no public URL.
+    """
+    if scope["type"] == "http" and not scope.get("client"):
+        address = dict(scope["headers"]).get(b"x-visitor-ip", b"").decode("latin-1").strip()
+        if address:
+            scope = {**scope, "client": (address, 0)}
+    await _app(scope, receive, send)
 
-    async def scheduled(self, controller, env, ctx):
-        _inject_secrets(env)
-        token = bind_hyperdrive(env.HYPERDRIVE)
+
+async def _serve(request, env, ctx):
+    _inject_secrets(env)
+    path = urlsplit(str(request.url)).path
+    if not (path.startswith("/api/") or path in _BACKEND_PATHS):
+        from js import Response
+
+        return Response.new("Not found", status=404)
+    token = bind_hyperdrive(env.HYPERDRIVE)
+    try:
+        response = await asgi.fetch(_app_with_client_ip, request, env, ctx)
+        if str(request.method).upper() == "POST" and path.startswith(("/api/orders", "/api/payments")):
+            # Send order emails/SMS right away instead of waiting for the hourly job.
+            await _dispatch_order_notifications(env)
+        return response
+    finally:
+        reset_hyperdrive(token)
+
+
+async def _hourly_jobs(env) -> None:
+    _inject_secrets(env)
+    token = bind_hyperdrive(env.HYPERDRIVE)
+    try:
+        db = SessionLocal()
         try:
-            db = SessionLocal()
-            try:
-                db.execute(
-                    text(
-                        "DELETE FROM rate_limit_buckets "
-                        "WHERE key_hash IN ("
-                        "SELECT key_hash FROM rate_limit_buckets "
-                        "WHERE updated_at < clock_timestamp() - INTERVAL '1 day' "
-                        "ORDER BY updated_at LIMIT 1000)"
-                    )
+            db.execute(
+                text(
+                    "DELETE FROM rate_limit_buckets "
+                    "WHERE key_hash IN ("
+                    "SELECT key_hash FROM rate_limit_buckets "
+                    "WHERE updated_at < clock_timestamp() - INTERVAL '1 day' "
+                    "ORDER BY updated_at LIMIT 1000)"
                 )
-                db.commit()
-                expire_unpaid_orders(db)
-                await dispatch_due_order_notifications_cloudflare(db, env)
-            finally:
-                db.close()
+            )
+            db.commit()
+            expire_unpaid_orders(db)
+            await dispatch_due_order_notifications_cloudflare(db, env)
         finally:
-            reset_hyperdrive(token)
+            db.close()
+    finally:
+        reset_hyperdrive(token)
+
+
+class KitchenApi(DurableObject):
+    """The whole API, run where the free plan allows 30 s of CPU per request."""
+
+    async def fetch(self, request):
+        return await _serve(request, self.env, self.ctx)
+
+    async def run_hourly(self):
+        await _hourly_jobs(self.env)
+
+
+class Default(WorkerEntrypoint):
+    """Direct access without the Durable Object (10 ms CPU on Workers Free).
+
+    Keeps an older edge Worker working while the two are being deployed.
+    """
+
+    async def fetch(self, request):
+        return await _serve(request, self.env, self.ctx)

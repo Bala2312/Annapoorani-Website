@@ -321,6 +321,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const note = $('#checkoutNotes').value.trim();
       const result = await window.api.apiRequest('/orders/public', {
         method: 'POST',
+        repeatSafe: true,
         body: JSON.stringify({
           daily_menu_id: Number(active.menu_id),
           customer_name: name,
