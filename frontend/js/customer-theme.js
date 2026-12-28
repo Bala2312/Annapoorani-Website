@@ -82,7 +82,7 @@
         }
       });
     }, { threshold: 0.12 }));
-    root.querySelectorAll('.info-card, .story-card, .callout-panel, .contact-panel, .section-shell .section-heading').forEach((el) => {
+    root.querySelectorAll('[data-reveal], .info-card, .story-card, .callout-panel, .contact-panel, .section-shell .section-heading').forEach((el) => {
       if (el.classList.contains('cx-reveal')) return;
       const rect = el.getBoundingClientRect();
       if (rect.top < window.innerHeight) return; // already on screen: no flash

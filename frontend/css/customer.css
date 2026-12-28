@@ -560,3 +560,11 @@ body.cx .account-shell .btn-outline-danger { color: #ffb4a8; border-color: #ff8a
 body.cx .account-shell .btn-outline-danger:hover { background: #b42318; color: #fff; }
 body.cx .account-shell .btn-outline-success { color: #c9f5d3; border-color: #5bd27a; }
 body.cx .account-shell .alert-success { background: #0f5a34; border-color: #5bd27a; color: #eafff0; }
+
+/* ---------- business details (footer, contact, about) ---------- */
+.footer-business address { margin: 0.35rem 0 0; font-style: normal; font-size: 0.82rem; line-height: 1.6; }
+.business-details { margin: 1.4rem 0 0; }
+.business-details > div { padding: 0.85rem 0; border-top: 1px solid var(--cx-line); }
+.business-details dt { font-size: 0.85rem; font-weight: 400; color: var(--cx-gold); }
+.business-details dd { margin: 0.15rem 0 0; font-size: 1.08rem; line-height: 1.5; color: #fff; }
+body.cx .business-details a { color: #fff; text-decoration: underline; text-decoration-color: var(--cx-gold); text-underline-offset: 4px; }

@@ -10,6 +10,9 @@ from app.db.session import get_db
 from app.api.auth import normalize_mobile_number
 from app.core.business_time import business_day, iso_utc
 from app.core.config import (
+    BUSINESS_ADDRESS,
+    BUSINESS_FSSAI,
+    BUSINESS_PHONE,
     CLOUDFLARE_WORKERS,
     PAYMENT_MODE,
     PUBLIC_ORDER_RATE_LIMIT,
@@ -361,8 +364,9 @@ def _public_order_reply(order: Order, saved: dict, delivery: dict, duplicate: bo
         "bill": {
             **_public_bill(order),
             "status": order.status,
-            "kitchen_address": saved.get("kitchen_address") or "",
-            "kitchen_phone": saved.get("business_phone") or "",
+            "kitchen_address": saved.get("kitchen_address") or BUSINESS_ADDRESS,
+            "kitchen_phone": saved.get("business_phone") or BUSINESS_PHONE,
+            "fssai_number": BUSINESS_FSSAI,
         },
     }
 
