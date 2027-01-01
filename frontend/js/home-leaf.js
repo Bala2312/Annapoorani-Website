@@ -18,17 +18,18 @@
   /* Per scene, in fractions of the photo:
      x, w   centre and width of the dish, used to frame it on phones
      foot   lowest point of the dish
-     line   where the bottom of the big name stands (tall: on phones)
+     peak   where the food meets the name; tuck is how much of the letters it may hide
+     line   where the bottom of the slogan stands (tall: on phones)
      steam  where steam rises from, and how much
      from / to   camera before and after the scene: move x, move y (% of screen), zoom, roll (degrees) */
   const SHOTS = {
     feast: { x: 0.47, w: 0.8, foot: 0.89, line: 0.47, tall: 0.33, steam: [0.24, 0.5, 0.8], from: [0, 0, 1.1, 0], to: [0, 4, 1.16, 0] },
-    idli: { x: 0.5, w: 0.66, foot: 0.93, line: 0.7, tall: 0.63, steam: [0.45, 0.55, 1], from: [0, -5, 1.2, 0], to: [0, 3, 1.12, 0] },
-    sambar: { x: 0.47, w: 0.5, foot: 0.96, line: 0.56, tall: 0.4, steam: [0.47, 0.4, 1], from: [0, 9, 1.24, 3], to: [0, -4, 1.08, -1.5] },
-    dosa: { x: 0.45, w: 0.72, foot: 0.88, line: 0.56, tall: 0.57, steam: [0.45, 0.5, 0.8], from: [9, 0, 1.2, 0], to: [-7, 0, 1.18, 0] },
-    pongal: { x: 0.485, w: 0.44, foot: 0.93, line: 0.68, tall: 0.55, steam: [0.48, 0.48, 1], from: [0, 2, 1.34, 0], to: [0, 0, 1.06, 0] },
-    vada: { x: 0.455, w: 0.72, foot: 1, line: 0.78, tall: 0.16, row: true, steam: [0.47, 0.8, 0], from: [-3, 7, 1.22, -7], to: [2, -5, 1.14, 4] },
-    coffee: { x: 0.495, w: 0.36, foot: 0.91, line: 0.72, tall: 0.62, steam: [0.5, 0.5, 1.2], from: [0, -10, 1.16, 0], to: [0, 3, 1.22, 0] },
+    idli: { x: 0.5, w: 0.66, foot: 0.93, peak: 0.545, steam: [0.45, 0.55, 1], from: [0, -5, 1.2, 0], to: [0, 3, 1.12, 0] },
+    sambar: { x: 0.47, w: 0.5, foot: 0.96, peak: 0.2, steam: [0.47, 0.4, 1], from: [0, 9, 1.24, 3], to: [0, -4, 1.08, -1.5] },
+    dosa: { x: 0.45, w: 0.72, foot: 0.88, peak: 0.445, steam: [0.45, 0.5, 0.8], from: [9, 0, 1.2, 0], to: [-7, 0, 1.18, 0] },
+    pongal: { x: 0.485, w: 0.44, foot: 0.93, peak: 0.45, steam: [0.48, 0.48, 1], from: [0, 2, 1.34, 0], to: [0, 0, 1.06, 0] },
+    vada: { x: 0.455, w: 0.72, foot: 1, peak: 0.05, row: true, tuck: 0.35, steam: [0.47, 0.8, 0], from: [-3, 7, 1.22, -7], to: [2, -5, 1.14, 4] },
+    coffee: { x: 0.495, w: 0.36, foot: 0.91, peak: 0.52, steam: [0.5, 0.5, 1.2], from: [0, -10, 1.16, 0], to: [0, 3, 1.22, 0] },
   };
 
   // Resting places on the last leaf: centre x, centre y, width (leaf pixels), landing order.
@@ -68,7 +69,7 @@
       ix = Math.min(0, Math.max(W - iw, W / 2 - shot.x * iw));
       iy = Math.min(H - caption + 74 - shot.foot * ih, H - ih * 0.9);
     } else {
-      iw = Math.max(Math.min(W, H * 1.66), H * 1.5);
+      iw = Math.max(W, H * 1.5);
       const ih = iw / 1.5;
       ix = (W - iw) / 2;
       iy = Math.min(0, Math.max(H - ih, H - 96 - shot.foot * ih));
@@ -77,25 +78,54 @@
     cam.style.cssText = `width:${iw}px;height:${ih}px;left:${ix}px;top:${iy}px`;
     shot.box = [ix, iy, iw, ih];
 
-    // The name fills the width of the screen, and the room above the dish.
     const title = word.classList.contains('lh-word-title');
-    word.style.fontSize = '100px';
-    const wide = word.offsetWidth;
-    const line = phone ? shot.tall : shot.line;
-    // The camera is zoomed in around a point 70% down the photo, which lifts the name.
     const zoom = still ? 1 : (shot.from[2] + shot.to[2]) / 2;
     const lift = still ? 0 : ((shot.from[1] + shot.to[1]) / 200) * H;
+    // The camera zooms around a point 70% down the photo: screen height to photo height, and back.
     const pivot = iy + 0.7 * ih;
-    const ceiling = pivot - (pivot + lift - bar - 16) / zoom;
-    const room = iy + line * ih - ceiling;
-    // Letter height of the whole block, in parts of the font size.
-    const block = title ? (phone ? 3.3 : 1.72) : phone && !shot.row ? 1.52 : 0.72;
-    const widest = (W * (phone || title ? 0.9 : 0.94) * 100) / wide;
-    // On a small phone the name stays readable and slips further behind the dish.
-    const size = Math.min(widest, Math.max(room / block, phone ? W * (title ? 0.135 : shot.row ? 0.36 : 0.3) : 0));
-    word.style.fontSize = `${size}px`;
+    const toPhoto = (y) => pivot + (y - lift - pivot) / zoom;
+    const toScreen = (y) => pivot + (y - pivot) * zoom + lift;
+    word.style.fontSize = '100px';
+    const widest = (W * (phone || title ? 0.9 : 0.94) * 100) / word.offsetWidth;
     word.style.left = `${W / 2 - ix}px`;
-    word.style.top = `${line * ih - word.offsetHeight + size * 0.04 + Math.max(0, size * block - room)}px`;
+    shot.shrink = 1;
+
+    const dish = scene.querySelector('.lh-dish-cut');
+    dish.style.transformOrigin = `${shot.x * iw - dish.offsetLeft}px ${shot.foot * ih - dish.offsetTop}px`;
+    if (title) {
+      // The slogan stands on both sides of the tall dosa, or above it on a phone.
+      let line = phone ? shot.tall : shot.line;
+      const block = phone ? 3.3 : 1.72;
+      if (!phone) {
+        const end = toPhoto(bar + 24 + Math.min(widest * block, (H - bar) * 0.33)) - iy;
+        shot.shrink = clamp((shot.foot - end / ih) / (shot.foot - line), 0.62, 1);
+        line = shot.foot - (shot.foot - line) * shot.shrink;
+        dish.style.transform = `scale(${shot.shrink})`;
+      }
+      const room = iy + line * ih - toPhoto(bar + 16);
+      const size = Math.min(widest, Math.max(room / block, phone ? W * 0.135 : 0));
+      word.style.fontSize = `${size}px`;
+      word.style.top = `${line * ih - word.offsetHeight + size * 0.04 + Math.max(0, size * block - room)}px`;
+      return;
+    }
+
+    // A dish name hangs under the header, and only the feet of its letters are behind the food.
+    // If the food stands too high for that, the food gets smaller.
+    const rows = phone && !shot.row ? 2 : 1;
+    const block = rows === 2 ? 1.52 : 0.72; // letter height of the whole name, in font sizes
+    const ceiling = bar + 24;
+    const tuck = (shot.tuck || 0.2) * 0.72;
+    const foot = iy + shot.foot * ih;
+    const peak = iy + shot.peak * ih;
+    const wanted = Math.min(widest, ((H - bar) * (rows === 2 ? 0.42 : 0.34)) / block);
+    const reach = (k) => toScreen(foot - (foot - peak) * k);
+    const needed = (foot - toPhoto(ceiling + wanted * (block - tuck))) / (foot - peak);
+    shot.shrink = clamp(needed, 0.62, 1);
+    const size = Math.min(widest, (reach(shot.shrink) - ceiling) / (block - tuck));
+    const middle = reach(shot.shrink) + size * (tuck - block / 2);
+    word.style.fontSize = `${size}px`;
+    word.style.top = `${toPhoto(middle) - iy - word.offsetHeight / 2}px`;
+    dish.style.transform = `scale(${shot.shrink})`;
   }
 
   function measure() {
@@ -169,8 +199,8 @@
       q.life += dt / 5200;
       if (q.life > 1) { q.life -= 1; q.side = Math.random() - 0.5; }
       const sway = Math.sin(now / 1300 + q.seed + q.life * 5) * 0.022 * (0.4 + q.life);
-      const x = (ix + shot.steam[0] * iw) / 3 + (q.side * 0.16 + sway) * unit;
-      const y = (iy + shot.steam[1] * ih) / 3 - q.life * 0.3 * unit;
+      const x = (ix + (shot.x + (shot.steam[0] - shot.x) * shot.shrink) * iw) / 3 + (q.side * 0.16 + sway) * unit;
+      const y = (iy + (shot.foot + (shot.steam[1] - shot.foot) * shot.shrink) * ih) / 3 - q.life * 0.3 * unit;
       const wide = unit * (0.05 + q.life * 0.13) * q.size;
       pen.globalAlpha = Math.sin(Math.PI * q.life) * 0.5 * strength * shot.steam[2];
       pen.drawImage(puffPicture, x - wide / 2, y - wide, wide, wide * 2);
@@ -215,7 +245,7 @@
       cam.style.transform = `translate(${x}px, ${y}px) rotate(${roll}deg) scale(${zoom})`;
       back.style.transform = `translate(${lookX * 5}px, ${lookY * 4}px)`;
       word.style.transform = `translate(${lookX * 11 - x * 0.35}px, ${lookY * 8}px) rotate(${-roll}deg) scale(${1 / mix(1, zoom, 0.9)})`;
-      dish.style.transform = `translate(${-lookX * 9}px, ${-lookY * 6}px) scale(${1.01 + along * 0.035 + push * 0.5})`;
+      dish.style.transform = `translate(${-lookX * 9}px, ${-lookY * 6}px) scale(${shot.shrink * (0.99 + along * 0.02 + push * 0.5)})`;
       // The name rises from behind the dish.
       Array.from(word.children).forEach((part, i) => {
         const up = n === 0 ? settle(arrival * 1.3 - i * 0.2) : settle((t + 0.5 - i * 0.06) / 0.34);
@@ -232,6 +262,8 @@
     drawSteam(SHOTS[scenes[now0].dataset.scene], 1 - smooth((Math.abs(p - now0) - 0.22) / 0.2), dt, now);
 
     const size = phone ? 0.62 : 1;
+    const reading = now0 === LAST - 1 && p > LAST - 0.6 ? 0 : 1 - smooth((Math.abs(p - now0) - 0.24) / 0.2);
+    const nameEnd = phone ? 0.5 : 0.42;
     bits.forEach((el, i) => {
       const [sx, sy, near, spin, turn] = BITS[i];
       const drift = now / 1000;
@@ -240,7 +272,9 @@
       const xx = sx + Math.sin(drift * 0.35 + i * 1.7) * 0.012 * near;
       const angle = turn + p * spin * 7 + Math.sin(drift * 0.5 + i) * spin;
       el.style.transform = `translate(${xx * W - 30 - lookX * 26 * near}px, ${yy * H - lookY * 18 * near}px) rotate(${angle}deg) rotateY(${Math.sin(drift * 0.6 + p * 1.6 + i) * 48}deg) scale(${near * size})`;
-      el.style.opacity = clamp((wordsTop - 0.06 - yy) / 0.08); // never over the words at the bottom
+      // never over the words at the bottom, nor over the big name while it can be read
+      const overName = reading * smooth((0.44 - Math.abs(xx - 0.5)) / 0.08) * smooth((nameEnd - yy) / 0.06);
+      el.style.opacity = clamp((wordsTop - 0.06 - yy) / 0.08) * (1 - overName);
     });
   }
 
