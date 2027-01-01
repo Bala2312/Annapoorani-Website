@@ -60,16 +60,15 @@ function updatePublicCartCount() {
   }
 }
 
-// Customers always meet the sign-up page first: the home page and checkout send
-// anyone who is not signed in to /signup.html (and back here afterwards).
+// The home page is open to everyone. Checkout sends anyone who is not signed in
+// to /signup.html (and back here afterwards).
 (function gateCustomerPages() {
   const path = window.location.pathname.replace(/\/index(\.html)?$/, '/').replace(/\.html$/, '');
-  if (!['/', '/checkout'].includes(path)) return;
+  if (path !== '/checkout') return;
   let user = null;
   try { user = JSON.parse(localStorage.getItem('ck_user') || 'null'); } catch (error) { user = null; }
   if (!user || !user.role) {
-    const next = path === '/' ? '' : `?next=${encodeURIComponent('/checkout.html')}`;
-    window.location.replace(`/signup.html${next}`);
+    window.location.replace(`/signup.html?next=${encodeURIComponent('/checkout.html')}`);
   }
 })();
 

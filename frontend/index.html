@@ -8,10 +8,14 @@
     <link rel="stylesheet" href="/css/style.css" />
     <link rel="stylesheet" href="/css/customer.css" />
     <link rel="stylesheet" href="/css/order-flow.css" />
+    <link rel="stylesheet" href="/css/home-leaf.css" />
+    <link rel="preload" as="image" type="image/webp" href="/assets/images/leaf/leaf.webp" media="(min-width: 821px)" />
+    <link rel="preload" as="image" type="image/webp" href="/assets/images/leaf/leaf-tall.webp" media="(max-width: 820px)" />
+    <meta name="description" content="Homemade South Indian vegetarian food from Ayyapanthangal, Chennai. Idli, dosa, pongal, vada and filter coffee, cooked fresh." />
     <meta name="theme-color" content="#04301a" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
-  <body class="cx cx-hero-page">
+  <body class="cx leaf-home">
     <header class="public-header">
       <div class="container py-3">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
@@ -36,122 +40,124 @@
     </header>
 
     <main>
-      <section class="hero-section">
-        <div class="container hero-inner">
-          <div class="row align-items-center g-5">
-            <div class="col-lg-6">
-              <span class="hero-kicker">South Indian vegetarian dining</span>
-              <h1 class="hero-title">Taste of home<br />in <em>every bite.</em></h1>
-              <p class="hero-copy">
-                Crafted from cherished recipes, seasonal ingredients and slow-cooked care — a warm, elegant dining experience for everyday meals and special gatherings.
-              </p>
-              <div class="hero-actions">
-                <a href="/menu.html" class="btn btn-primary">View Menu</a>
-                <a href="/contact.html" class="btn btn-outline-primary">Plan an Event</a>
-              </div>
+      <section class="lh-story" id="leafStory" aria-label="A meal served on a banana leaf">
+        <div class="lh-stage">
+          <div class="lh-world" aria-hidden="true">
+            <picture class="lh-leaf">
+              <source media="(max-width: 820px)" srcset="/assets/images/leaf/leaf-tall.webp" width="718" height="1419" />
+              <img src="/assets/images/leaf/leaf.webp" width="1419" height="718" alt="" draggable="false" />
+            </picture>
+              <div class="lh-food lh-food-idli" data-food="idli"><img src="/assets/images/leaf/idli.webp" width="526" height="529" alt="" draggable="false" /></div>
+              <div class="lh-food lh-food-sambar" data-food="sambar"><img src="/assets/images/leaf/sambar.webp" width="270" height="270" alt="" draggable="false" /></div>
+              <div class="lh-food lh-food-coconut" data-food="coconut"><img src="/assets/images/leaf/coconut.webp" width="244" height="239" alt="" draggable="false" /></div>
+              <div class="lh-food lh-food-tomato" data-food="tomato"><img src="/assets/images/leaf/tomato.webp" width="233" height="233" alt="" draggable="false" /></div>
+              <div class="lh-food lh-food-dosa" data-food="dosa"><img src="/assets/images/leaf/dosa.webp" width="788" height="612" alt="" draggable="false" /></div>
+              <div class="lh-food lh-food-pongal" data-food="pongal"><img src="/assets/images/leaf/pongal.webp" width="672" height="645" alt="" draggable="false" /></div>
+              <div class="lh-food lh-food-vada" data-food="vada"><img src="/assets/images/leaf/vada.webp" width="408" height="420" alt="" draggable="false" /></div>
+              <div class="lh-food lh-food-coffee" data-food="coffee"><img src="/assets/images/leaf/coffee.webp" width="457" height="443" alt="" draggable="false" /></div>
+          </div>
+
+          <div class="lh-hero" data-step="0">
+            <p class="lh-ask">Saapittacha? Have you eaten?</p>
+            <h1>Taste of home in every bite.</h1>
+            <p class="lh-lede">Homemade South Indian vegetarian food from our kitchen in Ayyapanthangal, Chennai.</p>
+            <div class="lh-actions">
+              <a href="/menu.html" class="lh-btn">View menu</a>
+              <a href="/contact.html" class="lh-link">Plan an event</a>
             </div>
-            <div class="col-lg-6">
-              <div class="hero-visual">
-                <img src="/assets/images/hero-leaf.jpg" alt="Idli, dosa, pongal and vada served on a banana leaf" />
-                <div class="hero-badge">
-                  <strong>Freshly prepared</strong><br />
-                  <span>Authentic vegetarian comfort food</span>
-                </div>
-              </div>
-            </div>
+          </div>
+
+          <ol class="lh-steps">
+            <li class="lh-step" data-step="1">
+              <span class="lh-tamil" lang="ta">இட்லி</span>
+              <h2>Thattu idli</h2>
+              <p>A wide, soft idli, steamed until it springs back.</p>
+            </li>
+            <li class="lh-step" data-step="2">
+              <span class="lh-tamil" lang="ta">சாம்பார், சட்னி</span>
+              <h2>Sambar and chutneys</h2>
+              <p>Vegetable sambar, white coconut chutney, and a red one with some heat.</p>
+            </li>
+            <li class="lh-step" data-step="3">
+              <span class="lh-tamil" lang="ta">மசாலா தோசை</span>
+              <h2>Masala dosa</h2>
+              <p>Crisp on the outside, with spiced potato folded in.</p>
+            </li>
+            <li class="lh-step" data-step="4">
+              <span class="lh-tamil" lang="ta">பொங்கல், வடை</span>
+              <h2>Pongal and vada</h2>
+              <p>Rice and moong dal with pepper and ghee, and a crisp vada beside it.</p>
+            </li>
+            <li class="lh-step" data-step="5">
+              <span class="lh-tamil" lang="ta">காபி</span>
+              <h2>Filter coffee</h2>
+              <p>Hot, strong and frothy. The right way to finish.</p>
+            </li>
+          </ol>
+
+          <div class="lh-end" data-step="6">
+            <h2>Your leaf is full.</h2>
+            <p>Pick your dishes and we will cook them for you.</p>
+            <a href="/menu.html" class="lh-btn">Order from the menu</a>
           </div>
         </div>
       </section>
 
-      <section class="section-shell">
-        <div class="container">
-          <div class="text-center">
-            <span class="section-kicker">Our promise</span>
-            <h2 class="section-heading">Home-style flavor, refined presentation</h2>
+      <section class="lh-dishes" aria-labelledby="dishesTitle">
+        <div class="lh-wrap">
+          <div class="lh-dishes-head">
+            <h2 id="dishesTitle">Curated favorites</h2>
+            <a href="/menu.html" class="lh-link">Explore all</a>
           </div>
-          <div class="info-grid">
-            <article class="info-card">
-              <div class="icon-wrap">🌿</div>
-              <h3>Fresh ingredients</h3>
-              <p class="muted-copy">Thoughtfully sourced vegetables, grains and pantry essentials prepared with care every day.</p>
-            </article>
-            <article class="info-card">
-              <div class="icon-wrap">⏱️</div>
-              <h3>Timely service</h3>
-              <p class="muted-copy">Daily lunch and meal service with dependable preparation for homes, families and events.</p>
-            </article>
-            <article class="info-card">
-              <div class="icon-wrap">❤️</div>
-              <h3>Made with warmth</h3>
-              <p class="muted-copy">Traditional recipes, subtle seasoning and hospitality inspired by home-cooked comfort.</p>
-            </article>
-          </div>
+          <ul class="lh-dish-row">
+            <li><a class="lh-dish" href="/menu.html#idli">
+              <img src="/assets/images/leaf/plate-idli.webp" width="640" height="640" loading="lazy" alt="Idli on a brass plate lined with banana leaf" />
+              <h3>Idli</h3>
+              <p>Soft, fluffy rice-lentil cakes served with fresh chutney and sambar.</p>
+            </a></li>
+            <li><a class="lh-dish" href="/menu.html#dosa">
+              <img src="/assets/images/leaf/plate-dosa.webp" width="640" height="640" loading="lazy" alt="Dosa on a brass plate lined with banana leaf" />
+              <h3>Dosa</h3>
+              <p>Golden, crisp South Indian crepes prepared with traditional batter and care.</p>
+            </a></li>
+            <li><a class="lh-dish" href="/menu.html#pongal">
+              <img src="/assets/images/leaf/plate-pongal.webp" width="640" height="640" loading="lazy" alt="Pongal on a brass plate lined with banana leaf" />
+              <h3>Pongal</h3>
+              <p>A wholesome rice-lentil preparation tempered with pepper, cumin and ghee.</p>
+            </a></li>
+            <li><a class="lh-dish" href="/menu.html#parotta">
+              <img src="/assets/images/leaf/plate-parotta.webp" width="640" height="640" loading="lazy" alt="Parotta on a brass plate lined with banana leaf" />
+              <h3>Parotta</h3>
+              <p>Layered, rich and satisfying, perfectly paired with house-made curries.</p>
+            </a></li>
+          </ul>
         </div>
       </section>
 
-      <section class="section-shell" style="background: rgba(255,255,255,0.3);">
-        <div class="container">
-          <div class="d-flex justify-content-between align-items-end gap-3 flex-wrap mb-3">
-            <div>
-              <span class="section-kicker">Signature dishes</span>
-              <h2 class="section-heading">Curated favorites</h2>
-            </div>
-            <a href="/menu.html" class="btn btn-outline-primary">Explore all</a>
-          </div>
-
-          <div class="food-grid">
-            <article class="food-card">
-              <img src="/assets/images/dishes/IDLI.jpg" alt="Idli" />
-              <div class="food-card-body">
-                <div class="category-pill">Breakfast</div>
-                <h3 class="food-card-title">Idli</h3>
-                <p class="food-card-copy">Soft, fluffy rice-lentil cakes served with fresh chutney and sambar.</p>
-              </div>
-            </article>
-            <article class="food-card">
-              <img src="/assets/images/dishes/DOSA.webp" alt="Dosa" />
-              <div class="food-card-body">
-                <div class="category-pill">Classic</div>
-                <h3 class="food-card-title">Dosa</h3>
-                <p class="food-card-copy">Golden, crisp South Indian crepes prepared with traditional batter and care.</p>
-              </div>
-            </article>
-            <article class="food-card">
-              <img src="/assets/images/dishes/PONGAL.jpg" alt="Pongal" />
-              <div class="food-card-body">
-                <div class="category-pill">Comfort</div>
-                <h3 class="food-card-title">Pongal</h3>
-                <p class="food-card-copy">A wholesome rice-lentil preparation tempered with pepper, cumin and ghee.</p>
-              </div>
-            </article>
-            <article class="food-card">
-              <img src="/assets/images/dishes/PAROTTA.jpg" alt="Parotta" />
-              <div class="food-card-body">
-                <div class="category-pill">Flaky</div>
-                <h3 class="food-card-title">Parotta</h3>
-                <p class="food-card-copy">Layered, rich and satisfying — perfectly paired with house-made curries.</p>
-              </div>
-            </article>
-          </div>
+      <section class="lh-promise" aria-labelledby="promiseTitle">
+        <div class="lh-wrap">
+          <h2 id="promiseTitle">Home-style flavor, every day</h2>
+          <dl>
+            <div><dt>Fresh ingredients</dt><dd>Thoughtfully sourced vegetables, grains and pantry essentials prepared with care every day.</dd></div>
+            <div><dt>Timely service</dt><dd>Daily lunch and meal service with dependable preparation for homes, families and events.</dd></div>
+            <div><dt>Made with warmth</dt><dd>Traditional recipes, subtle seasoning and hospitality inspired by home-cooked comfort.</dd></div>
+          </dl>
         </div>
       </section>
 
-      <section class="section-shell">
-        <div class="container">
-          <div class="story-layout">
-            <article class="story-card">
-              <span class="section-kicker">Our story</span>
-              <h3>From family recipes to a refined kitchen experience</h3>
-              <p class="muted-copy mb-3">Sri Annapoorani Veg Delight brings the warmth of South Indian vegetarian home cooking to everyday dining, family events and festive occasions.</p>
-              <p class="muted-copy">We focus on thoughtful ingredients, balanced flavors and a memorable guest experience — from the first bite to the final serving.</p>
-            </article>
-            <aside class="callout-panel">
-              <span class="section-kicker" style="color: rgba(255,255,255,0.75);">Events</span>
-              <h3>Weddings, celebrations and catering</h3>
-              <p>Elegant vegetarian meals for homes, weddings, office gatherings and community events, tailored with the warmth of home-style hospitality.</p>
-              <a href="/contact.html" class="btn btn-light mt-3">Request a quote</a>
-            </aside>
-          </div>
+      <section class="lh-story-events">
+        <div class="lh-wrap">
+          <article>
+            <h2>From family recipes to your table</h2>
+            <p>Sri Annapoorani Veg Delight brings the warmth of South Indian vegetarian home cooking to everyday dining, family events and festive occasions.</p>
+            <p>We focus on thoughtful ingredients, balanced flavors and a memorable guest experience, from the first bite to the final serving.</p>
+            <a href="/about.html" class="lh-link">About us</a>
+          </article>
+          <aside>
+            <h2>Weddings, celebrations and catering</h2>
+            <p>Elegant vegetarian meals for homes, weddings, office gatherings and community events, tailored with the warmth of home-style hospitality.</p>
+            <a href="/contact.html" class="lh-btn">Request a quote</a>
+          </aside>
         </div>
       </section>
     </main>
@@ -180,6 +186,7 @@
     <script src="/js/cart.js"></script>
     <script src="/js/menu.js"></script>
     <script src="/js/customer-theme.js"></script>
+    <script src="/js/home-leaf.js"></script>
     <script src="/js/site.js"></script>
   </body>
 </html>
