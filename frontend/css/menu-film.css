@@ -22,7 +22,15 @@ body.cx.menu-film .mf-word { position: absolute; left: 0; right: 0; margin: 0; f
 body.cx.menu-film .mf-loading .mf-word { top: 26%; font-size: min(26vw, 34vh); }
 .mf-dish { position: absolute; max-width: none; filter: drop-shadow(0 22px 20px rgba(0, 0, 0, 0.38)); }
 /* an ordinary photo, added by the kitchen, is served on a brass plate */
-.mf-dish.is-plate { border-radius: 50%; object-fit: cover; padding: 1.1%; background: conic-gradient(from 210deg, #6e4a12, #f4d984, #a8771f, #ffeeb0, #8a5d17, #e6c05a, #6e4a12); box-shadow: 0 0 0 1px rgba(60, 35, 5, 0.6); }
+.mf-piece .is-plate { border-radius: 50%; object-fit: cover; padding: 1.1%; background: conic-gradient(from 210deg, #6e4a12, #f4d984, #a8771f, #ffeeb0, #8a5d17, #e6c05a, #6e4a12); box-shadow: 0 0 0 1px rgba(60, 35, 5, 0.6); }
+.mf-serve, .mf-piece, .mf-shadow, .mf-pool, .mf-ladle, .mf-leaf { position: absolute; }
+.mf-leaf { inset: 0; width: 100%; height: 100%; transform-origin: 50% 60%; filter: brightness(0.82) saturate(0.95) drop-shadow(0 16px 12px rgba(0, 0, 0, 0.5)); }
+.mf-piece { transform-origin: 50% 96%; will-change: transform; }
+.mf-piece img { display: block; width: 100%; height: 100%; max-width: none; }
+.mf-shadow { border-radius: 50%; background: radial-gradient(closest-side, rgba(4, 20, 2, 0.85), rgba(4, 20, 2, 0.45) 55%, transparent); }
+.mf-pool { height: auto; visibility: hidden; transform-origin: 50% 50%; filter: drop-shadow(0 3px 2px rgba(6, 26, 2, 0.5)); }
+.mf-ladle { height: auto; visibility: hidden; z-index: 3; transform-origin: 7% 98%; }
+.mf-crumbs { position: absolute; inset: 0; pointer-events: none; }
 .mf-bit { position: absolute; }
 .mf-bit img { display: block; width: 100%; height: auto; animation: mf-bob var(--time, 4s) ease-in-out var(--wait, 0s) infinite alternate; }
 @keyframes mf-bob { from { transform: translateY(-8px) rotate(calc(var(--turn) - 4deg)); } to { transform: translateY(8px) rotate(calc(var(--turn) + 4deg)); } }

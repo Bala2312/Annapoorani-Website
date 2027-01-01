@@ -14,18 +14,21 @@
   const grid = document.getElementById('menuGrid');
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const PICTURES = '/assets/images/scenes/';
+  const serve = window.menuServe;
 
   /* Studio dishes. box: the cut-out inside its photo (width of the photo; x is the dish's
      centre). top: where the food meets the name, as a fraction of the cut-out. tuck: how
      much of the letters the food may hide. steam: where it rises (fraction), and how much. */
+  // stand: shown as photographed; every other dish falls on a banana leaf (js/menu-serve.js).
   const DISHES = {
     idli: { names: ['idli', 'idly'], tamil: 'இட்லி', x: 0.504, w: 0.6445, ratio: 990 / 403, top: 0.03, steam: [0.42, 0.1, 1] },
-    dosa: { names: ['dosa', 'dosai', 'masala dosa'], tamil: 'தோசை', x: 0.545, w: 0.8913, ratio: 1369 / 456, top: 0.02, steam: [0.4, 0.3, 0.9], cut: true },
+    dosa: { names: ['dosa', 'dosai', 'plain dosa'], tamil: 'தோசை', x: 0.545, w: 0.8913, ratio: 1369 / 456, top: 0.02, steam: [0.4, 0.3, 0.9] },
+    masala: { names: ['masala dosa'], scene: 'dosa', tamil: 'மசாலா தோசை', x: 0.545, w: 0.8913, ratio: 1369 / 456, top: 0.02, steam: [0.4, 0.3, 0.9], stand: true },
     pongal: { names: ['pongal', 'ven pongal', 'ghee pongal'], tamil: 'பொங்கல்', x: 0.485, w: 0.4108, ratio: 631 / 506, top: 0.03, steam: [0.5, 0.15, 1] },
     parotta: { names: ['parotta', 'porotta', 'barotta'], tamil: 'பரோட்டா', x: 0.5026, w: 0.7565, ratio: 1162 / 502, top: 0.03, steam: [0.78, 0.25, 1] },
     lemon: { names: ['lemon rice'], tamil: 'எலுமிச்சை சாதம்', x: 0.508, w: 0.7702, ratio: 1183 / 552, top: 0.05, steam: [0.48, 0.15, 0.8] },
-    vada: { names: ['vada', 'vadai', 'medu vada'], tamil: 'வடை', x: 0.437, w: 0.5345, ratio: 821 / 983, top: 0.04, tuck: 0.35, steam: [0.5, 0.8, 0] },
-    coffee: { names: ['coffee', 'filter coffee', 'south indian hot filter coffee'], tamil: 'காபி', x: 0.495, w: 0.3242, ratio: 498 / 934, top: 0.53, steam: [0.5, 0.52, 1.2] },
+    vada: { names: ['vada', 'vadai', 'medu vada'], tamil: 'வடை', x: 0.437, w: 0.5345, ratio: 821 / 983, top: 0.04, tuck: 0.35, steam: [0.5, 0.8, 0], stand: true },
+    coffee: { names: ['coffee', 'filter coffee', 'south indian hot filter coffee'], tamil: 'காபி', x: 0.495, w: 0.3242, ratio: 498 / 934, top: 0.53, steam: [0.5, 0.52, 1.2], stand: true },
   };
   /* Rooms: colour behind the photo, warm end of the letters, and what floats around. */
   const ROOMS = {
@@ -67,6 +70,9 @@
   const money = (value) => `₹${Number(value).toFixed(2).replace(/\.00$/, '')}`;
 
   let dishes = []; let now = -1; let locked = false; let warnings = {}; let favourites = [];
+  let servedAt = 0; // when the food of the current dish starts to fall
+  const crumbs = document.createElement('canvas'); crumbs.className = 'mf-crumbs';
+  const crumbPen = crumbs.getContext('2d');
   let W = 0; let H = 0; let bar = 80; let moving = null; let arrivedAt = 0; let waiting = null;
   let aimX = 0; let aimY = 0; let lookX = 0; let lookY = 0;
 
@@ -82,8 +88,10 @@
     const studio = known && !uploaded;
     return {
       item, name, known, studio, id: Number(item.dish_id), price: Number(item.unit_price),
-      room: known || word, photo: studio ? `${PICTURES}${known}-dish.webp` : url || '/logo.jpg',
+      room: (known && DISHES[known].scene) || known || word, photo: studio ? serve.thumbs[known] || `${PICTURES}${DISHES[known].scene || known}-dish.webp` : url || '/logo.jpg',
+      falls: !(studio && DISHES[known].stand),
       shape: studio ? DISHES[known] : { x: 0.5, ratio: 1, top: 0, tuck: 0.14, steam: [0.5, 0.2, 0.7], plate: true },
+      steamFrom: studio ? DISHES[known].steam : [0.5, 0.2, 0.7],
     };
   }
 
@@ -104,7 +112,6 @@
     }
     if (clear < w * h * 0.08 || x1 <= x0 || y1 <= y0) return;
     dish.shape = { x: 0.5, ratio: (x1 - x0) / (y1 - y0), top: 0.03, steam: [0.5, 0.2, 0.8], trim: [x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h] };
-    img.classList.remove('is-plate');
   }
 
   // ---------- building a scene ----------
@@ -121,8 +128,9 @@
     const bits = layer('bits'); // behind the name, so the name can always be read
     if (room.shade) el.room.style.filter = `brightness(${room.shade})`;
     el.word = make('h2', 'mf-word', layer('word'));
-    el.dish = picture(dish.photo, 'mf-dish', layer('dish'));
-    if (dish.shape.plate) el.dish.classList.add('is-plate');
+    el.food = layer('dish');
+    el.dish = picture(dish.photo, 'mf-dish'); // measured here; shown only when it does not fall
+    if (!dish.falls) el.food.append(el.dish);
     const near = layer('near');
     PIECES.forEach((piece, i) => {
       const kind = room.bits[i % 5];
@@ -136,12 +144,19 @@
     el.bits = Array.from(camera.querySelectorAll('.mf-bit'));
     el.layers = Array.from(camera.children);
     dish.el = el;
-    el.ready = (el.dish.decode ? Promise.all([el.dish.decode(), el.room.decode()]) : Promise.resolve()).catch(() => {});
-    el.dish.addEventListener('load', () => { inspect(dish); place(dish); });
+    el.ready = (el.dish.decode ? Promise.all([el.dish.decode(), el.room.decode(), ...(dish.studio && dish.falls ? fill(dish).images.map((img) => img.decode()) : [])]) : Promise.resolve()).catch(() => {});
+    el.dish.addEventListener('load', () => { inspect(dish); if (dish.falls && !dish.studio) fill(dish); place(dish); });
     el.dish.addEventListener('error', () => { if (!el.dish.src.endsWith('/logo.jpg')) el.dish.src = '/logo.jpg'; });
     if (el.dish.complete) inspect(dish);
+    if (dish.falls && !el.serve) fill(dish);
     place(dish);
     return el;
+  }
+
+  function fill(dish) {
+    const plan = serve.planFor(dish.studio ? dish.known : '', dish.room, dish.shape, dish.el.dish.src);
+    dish.el.serve = serve.build(dish.el.food, plan);
+    return dish.el.serve;
   }
 
   // Splits a long name over two lines when that makes the letters bigger.
@@ -163,39 +178,45 @@
 
   function place(dish) {
     if (!dish.el || !W) return;
-    const { el, shape } = dish;
+    const { el } = dish;
     const phone = W <= 820;
+    const onLeaf = dish.falls && el.serve;
+    const lines = onLeaf ? serve.outline(el.serve.plan) : null;
+    const shape = onLeaf ? { x: dish.shape.x, ratio: lines.ratio, top: 0, tuck: 0.16 } : dish.shape;
     const iw = Math.max(W, H * 1.5); const ih = iw / 1.5;
     const ix = clamp(W / 2 - shape.x * iw, W - iw, 0);
     const iy = (H - ih) * 0.75;
     Object.assign(el.room.style, { width: `${iw}px`, height: `${ih}px`, left: `${ix}px`, top: `${iy}px` });
 
     const text = panel.offsetHeight || 200;
-    const foot = H - text + (phone ? 64 : 78); // the panel fades in above its words
+    const foot = H - text + (phone ? 64 : onLeaf ? 104 : 78); // the panel fades in above its words
     const space = foot - bar - 22;
     const tuck = (shape.tuck || 0.2) * 0.72;
-    const name = setName(dish, W * (phone ? 0.92 : 0.9), space * (phone ? 0.36 : 0.4));
+    const name = setName(dish, W * (phone ? 0.92 : 0.9), space * (phone ? 0.36 : onLeaf ? 0.34 : 0.4));
     let size = name.size;
     const block = (s) => s * (name.lines.length * 0.8 - 0.08);
     // The dish fills what is left under the name, up to the width of the screen.
     const room = space - block(size) + tuck * size;
     const body = 1 - shape.top;
-    let wide = Math.min(W * (phone ? 0.96 : 0.84), (room / body) * shape.ratio, iw * (shape.w || 0.5) * 1.12);
-    if (shape.plate) wide = Math.min(wide, room * 0.98);
+    const wide = onLeaf ? Math.min(W * (phone ? serve.fit(el.serve.plan, 0.86) : 0.94), (room / body) * shape.ratio)
+      : Math.min(W * (phone ? 0.96 : 0.84), (room / body) * shape.ratio, iw * (shape.w || 0.5) * 1.12);
     const high = wide / shape.ratio;
     const peak = foot - high * body;
     const spare = Math.max(0, peak + tuck * size - block(size) - bar - 22);
     const lift = phone ? spare * 0.45 : spare * 0.3;
-    const left = clamp(shape.x * iw + ix, W * 0.42, W * 0.58) - wide / 2;
+    const left = (onLeaf ? W / 2 : clamp(shape.x * iw + ix, W * 0.42, W * 0.58)) - wide / 2;
     const top = foot - high - lift;
-    if (shape.trim) {
-      const [tx, ty, tw, th] = shape.trim;
-      el.dish.style.cssText = `width:${wide / tw}px;height:${high / th}px;left:${left - (tx * wide) / tw}px;top:${top - (ty * high) / th}px`;
+    if (onLeaf) {
+      serve.place(el.serve, left, top - lines.top * wide, wide, phone ? 0.86 : 1);
+      if (still) serve.show(el.serve, 1e6);
+      else if (dish !== dishes[now] || !servedAt) serve.show(el.serve, -1);
     } else el.dish.style.cssText = `width:${wide}px;height:${high}px;left:${left}px;top:${top}px`;
     el.word.style.fontSize = `${size}px`;
     // Letters are centred in their lines, so the block ends 0.04 of a line above the box.
     el.word.style.top = `${top + high * shape.top + tuck * size - block(size) - size * 0.04}px`;
-    dish.steamAt = [left + wide * shape.steam[0], top + high * shape.steam[1], wide, shape.steam[2]];
+    const main = onLeaf ? el.serve.plan.pieces[el.serve.plan.pieces.length - 1] : null;
+    dish.steamAt = main ? [left + el.serve.at(main.x), top + main.w * wide * 0.25, main.w * wide * 1.3, dish.steamFrom[2]]
+      : [left + wide * shape.steam[0], top + high * shape.steam[1], wide, shape.steam[2]];
 
     const unit = Math.min(W, H);
     el.bits.forEach((bit, i) => {
@@ -203,7 +224,7 @@
       const width = w * unit * (phone ? 1.15 : 1);
       bit.style.width = `${width}px`;
       bit.style.left = `${x * W - width / 2}px`;
-      bit.style.top = `${bar + y * (foot - bar) - width / 2}px`;
+      bit.style.top = `${bar + (y + (phone && i > 4 ? 0.2 : 0)) * (foot - bar) - width / 2}px`; // below the food on phones
       bit.style.visibility = phone && i === 4 ? 'hidden' : '';
     });
   }
@@ -212,6 +233,7 @@
     const header = document.querySelector('.public-header');
     bar = header ? header.querySelector('.container').offsetHeight : 80;
     W = stage.clientWidth; H = stage.clientHeight;
+    crumbs.width = W; crumbs.height = H;
     steam.width = Math.round(W / 3); steam.height = Math.round(H / 3);
     dishes.forEach(place);
     underline();
@@ -280,7 +302,7 @@
     const from = dishes[now]; const to = dishes[next];
     const way = direction || ahead;
     build(to);
-    now = next;
+    now = next; servedAt = 0;
     Array.from(list.querySelectorAll('.mf-pick')).forEach((tab, i) => { if (i === next) tab.setAttribute('aria-current', 'true'); else tab.removeAttribute('aria-current'); });
     describe(to);
     measure();
@@ -301,6 +323,9 @@
       to.el.slide.classList.add('is-on');
       push(to, way, 0);
       moving.start = performance.now();
+      servedAt = moving.start + 500; // the empty leaf is on screen by then
+      if (to.el.serve) serve.show(to.el.serve, -1);
+      to.el.food.after(crumbs);
       light.classList.remove('is-up'); void light.offsetWidth; light.classList.add('is-up');
       request();
     };
@@ -365,11 +390,19 @@
       const since = Math.max(0, time - (arrivedAt || time));
       const settle = Math.pow(1 - clamp(since / 2600), 3);
       const zoom = 1.012 + settle * 0.13 + Math.sin(since / 5200) * 0.012;
-      dish.el.camera.style.transform = `scale(${zoom}) rotate(${settle * -1.6}deg)`;
+      let shake = 0; let clock = time - arrivedAt;
+      if (servedAt && dish.el.serve && time - servedAt > serve.length(dish.el.serve.plan) + 2500) clock = 1e6; // all at rest
+      else if (servedAt && dish.el.serve) {
+        crumbPen.clearRect(0, 0, W, H);
+        clock = time - servedAt;
+        shake = serve.show(dish.el.serve, clock, crumbPen, dt, time);
+        clock -= serve.lastLanding(dish.el.serve.plan) - 500;
+      }
+      dish.el.camera.style.transform = `translateY(${shake * 7}px) scale(${zoom}) rotate(${settle * -1.6 + shake * 0.12}deg)`;
       dish.el.room.style.transform = `translate(${lookX * 8}px, ${lookY * 5}px) scale(1.02)`;
-      dish.el.word.style.transform = `translate(${lookX * 14}px, ${lookY * 8}px)`;
-      dish.el.dish.style.transform = `translate(${-lookX * 16}px, ${-lookY * 9}px)`;
-      drawSteam(dish, moving ? 0 : clamp((since - 500) / 900), dt, time);
+      dish.el.word.style.transform = `translate(${lookX * 14}px, ${lookY * 8 - Math.abs(shake) * 9}px)`;
+      if (!moving) { dish.el.food.style.transform = `translate(${-lookX * 16}px, ${-lookY * 9}px)`; crumbs.style.transform = dish.el.food.style.transform; }
+      drawSteam(dish, servedAt || !dish.falls ? clamp((clock - 500) / 900) : 0, dt, time);
     }
     request();
   }
@@ -425,6 +458,7 @@
     // Photos in the list below match the scenes.
     grid.querySelectorAll('.food-card').forEach((card, i) => { const img = card.querySelector('img'); if (img && dishes[i] && dishes[i].studio) { img.src = dishes[i].photo; img.classList.add('is-studio'); card.style.setProperty('--room', ROOMS[dishes[i].room].room); } });
     panel.hidden = false;
+    serve.preload();
     let wanted = '';
     try { wanted = decodeURIComponent(window.location.hash.slice(1)).toLowerCase(); } catch (error) { /* not a dish link */ }
     const first = wanted ? dishes.findIndex((dish) => dish.name.toLowerCase().includes(wanted)) : 0;
