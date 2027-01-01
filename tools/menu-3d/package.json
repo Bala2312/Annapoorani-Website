@@ -1,0 +1,7 @@
+{
+  "name": "menu-3d",
+  "private": true,
+  "description": "Builds frontend/js/menu-3d.js from menu-3d.mjs",
+  "scripts": { "build": "esbuild menu-3d.mjs --bundle --minify --format=iife --target=es2020 --legal-comments=inline --outfile=../../frontend/js/menu-3d.js" },
+  "devDependencies": { "esbuild": "0.25.10", "three": "0.188.0" }
+}

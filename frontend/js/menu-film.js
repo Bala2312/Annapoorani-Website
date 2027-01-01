@@ -1,5 +1,6 @@
 // Menu page slider. Every dish on today's menu gets a studio scene: a South Indian
 // room, its name in giant letters, the dish in front, steam and floating spices.
+// The food is real 3D (js/menu-3d.js); devices that can't draw 3D get the flat version.
 // Picking a dish wipes the current scene away while the next one slides in.
 (function () {
   const stage = document.getElementById('menuStage');
@@ -14,7 +15,19 @@
   const grid = document.getElementById('menuGrid');
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const PICTURES = '/assets/images/scenes/';
-  const serve = window.menuServe;
+  const flat = window.menuServe;
+  let serve = flat;
+  // 3D needs a graphics chip; without one it would stutter, so the flat version is used.
+  const real = new Promise((done) => {
+    const save = navigator.connection && navigator.connection.saveData;
+    const test = document.createElement('canvas').getContext('webgl2', window.menu3dAlways ? {} : { failIfMajorPerformanceCaveat: true });
+    if (!test || save) { done(null); return; }
+    const end = test.getExtension('WEBGL_lose_context'); if (end) end.loseContext();
+    const script = document.createElement('script'); script.src = '/js/menu-3d.js';
+    script.onload = () => window.menu3d.init().then(done, () => done(null)); script.onerror = () => done(null);
+    document.head.append(script);
+    window.setTimeout(() => done(null), 9000);
+  });
 
   /* Studio dishes. box: the cut-out inside its photo (width of the photo; x is the dish's
      centre). top: where the food meets the name, as a fraction of the cut-out. tuck: how
@@ -30,14 +43,14 @@
     vada: { names: ['vada', 'vadai', 'medu vada'], tamil: 'வடை', x: 0.437, w: 0.5345, ratio: 821 / 983, top: 0.04, tuck: 0.35, steam: [0.5, 0.8, 0], stand: true },
     coffee: { names: ['coffee', 'filter coffee', 'south indian hot filter coffee'], tamil: 'காபி', x: 0.495, w: 0.3242, ratio: 498 / 934, top: 0.53, steam: [0.5, 0.52, 1.2], stand: true },
   };
-  /* Rooms: colour behind the photo, warm end of the letters, and what floats around. */
+  /* Rooms: colour behind the photo and what floats around. */
   const ROOMS = {
     idli: { room: '#0d2a24', bits: ['leaf1', 'leaf2', 'flower', 'leaf3', 'leaf4'] },
-    dosa: { room: '#2c0a08', glow: '#f0b65c', bits: ['petal', 'chilli', 'leaf2', 'flower', 'leaf1'] },
+    dosa: { room: '#2c0a08', bits: ['petal', 'chilli', 'leaf2', 'flower', 'leaf1'] },
     pongal: { room: '#8a5518', shade: 0.66, bits: ['cashew', 'leaf1', 'leaf3', 'cashew', 'leaf4'] },
-    parotta: { room: '#170a12', glow: '#f0a868', bits: ['chilli', 'leaf1', 'leaf4', 'petal', 'chilli'] },
-    lemon: { room: '#06383c', glow: '#f3da62', bits: ['leaf2', 'chilli', 'cashew', 'leaf1', 'leaf3'] },
-    vada: { room: '#131a3c', glow: '#e8a869', bits: ['leaf1', 'cashew', 'leaf3', 'chilli', 'leaf2'] },
+    parotta: { room: '#170a12', bits: ['chilli', 'leaf1', 'leaf4', 'petal', 'chilli'] },
+    lemon: { room: '#06383c', bits: ['leaf2', 'chilli', 'cashew', 'leaf1', 'leaf3'] },
+    vada: { room: '#131a3c', bits: ['leaf1', 'cashew', 'leaf3', 'chilli', 'leaf2'] },
     coffee: { room: '#17120a', bits: ['flower', 'petal', 'petal', 'flower', 'petal'] },
     hall: { room: '#0c2012', bits: ['petal', 'leaf1', 'flower', 'leaf3', 'petal'] },
   };
@@ -46,7 +59,7 @@
     ['coffee', /coffee|tea|milk|drink/], ['dosa', /dosa|roast|uth?app?am/], ['parotta', /parotta|porotta|chapat|poori|kothu/],
     ['lemon', /lemon|rice|sadam|biryani|curd/], ['vada', /vada|bajji|bonda/], ['pongal', /pongal|sweet|laddu|laddoo|kesari/], ['idli', /idli|idly|idiyappam|kichadi|upma/],
   ];
-  // Floating pieces: centre x, y and width (share of the screen's smaller side), turn, blurred or not.
+  // Floating pieces: centre x, y and width (share of the screen's smaller side), turn, blurred (close to the camera) or not.
   const PIECES = [
     [0.06, 0.42, 0.1, -20], [0.94, 0.46, 0.11, 30], [0.13, 0.64, 0.11, 12], [0.87, 0.7, 0.08, -35], [0.97, 0.12, 0.08, 70],
     [0.015, 0.8, 0.3, 24, 9], [0.995, 0.74, 0.24, -30, 9],
@@ -88,7 +101,7 @@
     const studio = known && !uploaded;
     return {
       item, name, known, studio, id: Number(item.dish_id), price: Number(item.unit_price),
-      room: (known && DISHES[known].scene) || known || word, photo: studio ? serve.thumbs[known] || `${PICTURES}${DISHES[known].scene || known}-dish.webp` : url || '/logo.jpg',
+      room: (known && DISHES[known].scene) || known || word, photo: studio ? flat.thumbs[known] || `${PICTURES}${DISHES[known].scene || known}-dish.webp` : url || '/logo.jpg',
       falls: !(studio && DISHES[known].stand),
       shape: studio ? DISHES[known] : { x: 0.5, ratio: 1, top: 0, tuck: 0.14, steam: [0.5, 0.2, 0.7], plate: true },
       steamFrom: studio ? DISHES[known].steam : [0.5, 0.2, 0.7],
@@ -120,14 +133,16 @@
     const room = ROOMS[dish.room];
     const slide = make('div', 'mf-slide', holder);
     slide.style.setProperty('--room', room.room);
-    if (room.glow) slide.style.setProperty('--glow', room.glow);
     const camera = make('div', 'mf-camera', slide);
     const layer = (name) => { const el = make('div', 'mf-layer', camera); el.dataset.push = name; return el; };
     const el = { slide, camera, layers: [] };
     el.room = picture(`${PICTURES}${dish.room}-back.webp`, 'mf-room', layer('room'));
+    make('div', 'mf-tint', camera.firstChild);
     const bits = layer('bits'); // behind the name, so the name can always be read
     if (room.shade) el.room.style.filter = `brightness(${room.shade})`;
-    el.word = make('h2', 'mf-word', layer('word'));
+    const word = layer('word');
+    el.scrim = make('div', 'mf-scrim', word); // darkens the room behind the name
+    el.word = make('h2', 'mf-word', word);
     el.food = layer('dish');
     el.dish = picture(dish.photo, 'mf-dish'); // measured here; shown only when it does not fall
     if (!dish.falls) el.food.append(el.dish);
@@ -135,28 +150,57 @@
     PIECES.forEach((piece, i) => {
       const kind = room.bits[i % 5];
       const bit = make('div', 'mf-bit', piece[4] ? near : bits);
-      const img = picture(`${PICTURES}${kind}.webp`, '', bit);
+      const img = picture(`${PICTURES}${piece[4] ? 'soft-' : ''}${kind}.webp`, '', bit);
       img.style.setProperty('--turn', `${piece[3]}deg`);
       img.style.setProperty('--time', `${(3.2 + Math.random() * 1.8).toFixed(2)}s`);
       img.style.setProperty('--wait', `${(-4 * Math.random()).toFixed(2)}s`);
-      if (piece[4]) bit.style.filter = `blur(${piece[4]}px)`;
     });
     el.bits = Array.from(camera.querySelectorAll('.mf-bit'));
     el.layers = Array.from(camera.children);
     dish.el = el;
-    el.ready = (el.dish.decode ? Promise.all([el.dish.decode(), el.room.decode(), ...(dish.studio && dish.falls ? fill(dish).images.map((img) => img.decode()) : [])]) : Promise.resolve()).catch(() => {});
-    el.dish.addEventListener('load', () => { inspect(dish); if (dish.falls && !dish.studio) fill(dish); place(dish); });
+    el.ready = (el.dish.decode ? Promise.all([el.dish.decode(), el.room.decode(), ...(dish.studio && dish.falls && !serve.real ? fill(dish).images.map((img) => img.decode()) : [])]) : Promise.resolve()).catch(() => {});
+    el.dish.addEventListener('load', () => { inspect(dish); if (dish.falls && !dish.studio && !serve.real) fill(dish); place(dish); });
     el.dish.addEventListener('error', () => { if (!el.dish.src.endsWith('/logo.jpg')) el.dish.src = '/logo.jpg'; });
     if (el.dish.complete) inspect(dish);
-    if (dish.falls && !el.serve) fill(dish);
+    if (dish.falls && !el.serve && !serve.real) fill(dish);
     place(dish);
     return el;
   }
 
   function fill(dish) {
-    const plan = serve.planFor(dish.studio ? dish.known : '', dish.room, dish.shape, dish.el.dish.src);
+    const plan = serve.planFor(dish.studio ? dish.known : '', dish.room, dish.shape, dish.el.dish.src, dish.el.dish);
     dish.el.serve = serve.build(dish.el.food, plan);
     return dish.el.serve;
+  }
+
+  // Models a dish in 3D. A photo from another website can't be used in 3D and is shown flat.
+  function prepare(dish) {
+    if (!serve.real || !dish.falls || dish.el.serve) return;
+    if (!dish.studio) {
+      try { ruler.canvas.width = 1; ruler.drawImage(dish.el.dish, 0, 0, 1, 1); ruler.getImageData(0, 0, 1, 1); } catch (error) { dish.falls = false; }
+      ruler.canvas.width = 1;
+      if (!dish.falls) { dish.el.dish.classList.toggle('is-plate', Boolean(dish.shape.plate)); dish.el.food.append(dish.el.dish); place(dish); return; }
+    }
+    fill(dish); place(dish);
+  }
+  // Brings the food of the current dish on stage; it starts to fall at the given time.
+  function bring(dish, at) {
+    if (!dish.el.serve) return;
+    if (serve.real) { dish.el.food.append(serve.canvas); serve.start(dish.el.serve, at - 250); }
+    if (still) { place(dish); return; }
+    servedAt = at;
+    serve.show(dish.el.serve, -1);
+  }
+  // Other dishes are modelled one at a time while nothing else is happening.
+  function prepareNext() {
+    if (!serve.real) return;
+    const later = window.requestIdleCallback || ((work) => window.setTimeout(work, 60));
+    window.setTimeout(() => later(() => {
+      const next = dishes.find((dish) => dish.falls && dish.studio && (!dish.el || !dish.el.serve));
+      const busy = moving || (servedAt && performance.now() - servedAt < 4200);
+      if (next && !busy) { build(next); prepare(next); }
+      if (next) prepareNext();
+    }), 350);
   }
 
   // Splits a long name over two lines when that makes the letters bigger.
@@ -181,7 +225,7 @@
     const { el } = dish;
     const phone = W <= 820;
     const onLeaf = dish.falls && el.serve;
-    const lines = onLeaf ? serve.outline(el.serve.plan) : null;
+    const lines = onLeaf ? serve.outline(el.serve.plan, phone) : null;
     const shape = onLeaf ? { x: dish.shape.x, ratio: lines.ratio, top: 0, tuck: 0.16 } : dish.shape;
     const iw = Math.max(W, H * 1.5); const ih = iw / 1.5;
     const ix = clamp(W / 2 - shape.x * iw, W - iw, 0);
@@ -190,7 +234,7 @@
 
     const text = panel.offsetHeight || 200;
     const foot = H - text + (phone ? 64 : onLeaf ? 104 : 78); // the panel fades in above its words
-    const space = foot - bar - 22;
+    const space = foot - bar - 24;
     const tuck = (shape.tuck || 0.2) * 0.72;
     const name = setName(dish, W * (phone ? 0.92 : 0.9), space * (phone ? 0.36 : onLeaf ? 0.34 : 0.4));
     let size = name.size;
@@ -202,26 +246,27 @@
       : Math.min(W * (phone ? 0.96 : 0.84), (room / body) * shape.ratio, iw * (shape.w || 0.5) * 1.12);
     const high = wide / shape.ratio;
     const peak = foot - high * body;
-    const spare = Math.max(0, peak + tuck * size - block(size) - bar - 22);
+    const spare = Math.max(0, peak + tuck * size - block(size) - bar - 24);
     const lift = phone ? spare * 0.45 : spare * 0.3;
     const left = (onLeaf ? W / 2 : clamp(shape.x * iw + ix, W * 0.42, W * 0.58)) - wide / 2;
     const top = foot - high - lift;
     if (onLeaf) {
       serve.place(el.serve, left, top - lines.top * wide, wide, phone ? 0.86 : 1);
-      if (still) serve.show(el.serve, 1e6);
+      if (still) { if (!serve.real || dish === dishes[now]) serve.show(el.serve, 1e6); }
       else if (dish !== dishes[now] || !servedAt) serve.show(el.serve, -1);
     } else el.dish.style.cssText = `width:${wide}px;height:${high}px;left:${left}px;top:${top}px`;
     el.word.style.fontSize = `${size}px`;
     // Letters are centred in their lines, so the block ends 0.04 of a line above the box.
     el.word.style.top = `${top + high * shape.top + tuck * size - block(size) - size * 0.04}px`;
-    const main = onLeaf ? el.serve.plan.pieces[el.serve.plan.pieces.length - 1] : null;
-    dish.steamAt = main ? [left + el.serve.at(main.x), top + main.w * wide * 0.25, main.w * wide * 1.3, dish.steamFrom[2]]
+    Object.assign(el.scrim.style, { top: `${top + high * shape.top + tuck * size - block(size) - size * 0.55}px`, height: `${block(size) + size * 1.1}px` });
+    const main = onLeaf && !serve.real ? el.serve.plan.pieces[el.serve.plan.pieces.length - 1] : null;
+    dish.steamAt = onLeaf && serve.real ? [...el.serve.steam, dish.steamFrom[2] * 0.6] : main ? [left + el.serve.at(main.x), top + main.w * wide * 0.25, main.w * wide * 1.3, dish.steamFrom[2]]
       : [left + wide * shape.steam[0], top + high * shape.steam[1], wide, shape.steam[2]];
 
     const unit = Math.min(W, H);
     el.bits.forEach((bit, i) => {
       const [x, y, w] = PIECES[i];
-      const width = w * unit * (phone ? 1.15 : 1);
+      const width = w * unit * (phone ? 1.15 : 1) * (PIECES[i][4] ? 1.3 : 1);
       bit.style.width = `${width}px`;
       bit.style.left = `${x * W - width / 2}px`;
       bit.style.top = `${bar + (y + (phone && i > 4 ? 0.2 : 0)) * (foot - bar) - width / 2}px`; // below the food on phones
@@ -233,7 +278,7 @@
     const header = document.querySelector('.public-header');
     bar = header ? header.querySelector('.container').offsetHeight : 80;
     W = stage.clientWidth; H = stage.clientHeight;
-    crumbs.width = W; crumbs.height = H;
+    if (serve.real) serve.size(W, H); else { crumbs.width = W; crumbs.height = H; }
     steam.width = Math.round(W / 3); steam.height = Math.round(H / 3);
     dishes.forEach(place);
     underline();
@@ -301,6 +346,7 @@
     if (moving) { waiting = [next, direction]; return; } // the last pick is played next
     const from = dishes[now]; const to = dishes[next];
     const way = direction || ahead;
+    if (serve.real && from && from.el.serve && serve.canvas.parentNode === from.el.food) serve.canvas.replaceWith(serve.snapshot());
     build(to);
     now = next; servedAt = 0;
     Array.from(list.querySelectorAll('.mf-pick')).forEach((tab, i) => { if (i === next) tab.setAttribute('aria-current', 'true'); else tab.removeAttribute('aria-current'); });
@@ -309,6 +355,7 @@
     window.history.replaceState(null, '', `#${encodeURIComponent(to.name.toLowerCase())}`);
     [next + 1, next - 1].forEach((n) => build(dishes[(n + dishes.length) % dishes.length]));
     if (still) {
+      to.el.ready.then(() => { prepare(to); bring(to, 0); if (from) from.el.food.querySelectorAll('canvas.mf-3d').forEach((el) => { if (el !== serve.canvas) el.remove(); }); });
       holder.querySelectorAll('.mf-slide').forEach((el) => el.classList.toggle('is-on', el === to.el.slide));
       return;
     }
@@ -323,13 +370,14 @@
       to.el.slide.classList.add('is-on');
       push(to, way, 0);
       moving.start = performance.now();
-      servedAt = moving.start + 500; // the empty leaf is on screen by then
-      if (to.el.serve) serve.show(to.el.serve, -1);
-      to.el.food.after(crumbs);
+      bring(to, moving.start + 500); // the empty leaf is on screen by then
+      moving.start = performance.now(); // the first picture of a dish takes a moment
+      if (servedAt) servedAt = moving.start + 500;
+      if (!serve.real) to.el.food.after(crumbs);
       light.classList.remove('is-up'); void light.offsetWidth; light.classList.add('is-up');
       request();
     };
-    to.el.ready.then(begin);
+    to.el.ready.then(() => { prepare(to); if (!begun) begin(); else if (dishes[now] === to && !servedAt) bring(to, performance.now() + 200); });
     window.setTimeout(begin, 900);
   }
   function push(dish, way, k) {
@@ -347,7 +395,7 @@
     if (!arrivedAt || arrivedAt < start) arrivedAt = start + WIPE * 0.5;
     if (t < 1 || k < 1) return;
     old.classList.remove('is-on'); old.style.clipPath = '';
-    if (from) push(from, way, 1); else old.remove();
+    if (from) { push(from, way, 1); from.el.food.querySelectorAll('canvas.mf-3d').forEach((el) => { if (el !== serve.canvas) el.remove(); }); } else old.remove();
     moving = null;
     if (waiting) { const [n, d] = waiting; waiting = null; show(n, d); }
   }
@@ -389,9 +437,13 @@
       // The camera arrives close, pulls back, then keeps drifting slowly.
       const since = Math.max(0, time - (arrivedAt || time));
       const settle = Math.pow(1 - clamp(since / 2600), 3);
-      const zoom = 1.012 + settle * 0.13 + Math.sin(since / 5200) * 0.012;
+      const zoom = serve.real ? 1.004 + settle * 0.09 : 1.012 + settle * 0.13 + Math.sin(since / 5200) * 0.012;
       let shake = 0; let clock = time - arrivedAt;
-      if (servedAt && dish.el.serve && time - servedAt > serve.length(dish.el.serve.plan) + 2500) clock = 1e6; // all at rest
+      if (serve.real && servedAt && dish.el.serve) {
+        clock = Math.min(time - servedAt, 9e4); serve.aim.x = aimX; serve.aim.y = aimY;
+        shake = serve.show(dish.el.serve, clock, true, dt, time);
+        clock -= serve.lastLanding(dish.el.serve.plan) - 500;
+      } else if (servedAt && dish.el.serve && time - servedAt > serve.length(dish.el.serve.plan) + 2500) clock = 1e6; // all at rest
       else if (servedAt && dish.el.serve) {
         crumbPen.clearRect(0, 0, W, H);
         clock = time - servedAt;
@@ -401,7 +453,7 @@
       dish.el.camera.style.transform = `translateY(${shake * 7}px) scale(${zoom}) rotate(${settle * -1.6 + shake * 0.12}deg)`;
       dish.el.room.style.transform = `translate(${lookX * 8}px, ${lookY * 5}px) scale(1.02)`;
       dish.el.word.style.transform = `translate(${lookX * 14}px, ${lookY * 8 - Math.abs(shake) * 9}px)`;
-      if (!moving) { dish.el.food.style.transform = `translate(${-lookX * 16}px, ${-lookY * 9}px)`; crumbs.style.transform = dish.el.food.style.transform; }
+      if (!moving && !(serve.real && dish.el.serve)) { dish.el.food.style.transform = `translate(${-lookX * 16}px, ${-lookY * 9}px)`; crumbs.style.transform = dish.el.food.style.transform; }
       drawSteam(dish, servedAt || !dish.falls ? clamp((clock - 500) / 900) : 0, dt, time);
     }
     request();
@@ -458,13 +510,13 @@
     // Photos in the list below match the scenes.
     grid.querySelectorAll('.food-card').forEach((card, i) => { const img = card.querySelector('img'); if (img && dishes[i] && dishes[i].studio) { img.src = dishes[i].photo; img.classList.add('is-studio'); card.style.setProperty('--room', ROOMS[dishes[i].room].room); } });
     panel.hidden = false;
-    serve.preload();
     let wanted = '';
     try { wanted = decodeURIComponent(window.location.hash.slice(1)).toLowerCase(); } catch (error) { /* not a dish link */ }
     const first = wanted ? dishes.findIndex((dish) => dish.name.toLowerCase().includes(wanted)) : 0;
-    const begin = () => { measure(); show(Math.max(0, first), 1); };
-    if (document.fonts) Promise.race([document.fonts.load('100px "Rozha One"', 'Aa'), new Promise((done) => { window.setTimeout(done, 1200); })]).then(begin, begin);
-    else begin();
+    const begin = () => { measure(); show(Math.max(0, first), 1); prepareNext(); };
+    const ready = real.then((three) => { if (three) serve = three; else serve.preload(); });
+    if (document.fonts) Promise.all([ready, Promise.race([document.fonts.load('100px "Rozha One"', 'Aa'), new Promise((done) => { window.setTimeout(done, 1200); })])]).then(begin, begin);
+    else ready.then(begin);
   });
   window.addEventListener('hashchange', () => {
     const wanted = decodeURIComponent(window.location.hash.slice(1)).toLowerCase();
