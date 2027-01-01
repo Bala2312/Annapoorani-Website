@@ -192,7 +192,12 @@ async function initializeMenu() {
         card.querySelector('.food-card-body')?.insertBefore(warning, card.querySelector('.food-card-meta'));
       });
     }
+    // The dish slider on the Menu page (js/menu-film.js) shows the same dishes.
+    document.dispatchEvent(new CustomEvent('menu:ready', {
+      detail: { items, locked: currentMenuLocked, allergyWarnings, favourites: favoriteNames }
+    }));
   } catch (error) {
+    document.dispatchEvent(new CustomEvent('menu:ready', { detail: { items: [] } }));
     const message = window.ui.sanitizeUserError(error, 'The menu is temporarily unavailable.');
     menuGrid.innerHTML = `<div class="empty-state"><h3>Unable to load today\'s menu</h3><p>${escapeHtml(message)}</p></div>`;
   }

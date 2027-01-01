@@ -8,10 +8,12 @@
     <link rel="stylesheet" href="/css/style.css" />
     <link rel="stylesheet" href="/css/customer.css" />
     <link rel="stylesheet" href="/css/order-flow.css" />
+    <link rel="stylesheet" href="/css/menu-film.css" />
+    <link rel="preload" as="image" type="image/webp" href="/assets/images/scenes/hall-back.webp" />
     <meta name="theme-color" content="#04301a" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
-  <body class="cx cx-menu-page">
+  <body class="cx menu-film">
     <header class="public-header">
       <div class="container py-3">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
@@ -35,16 +37,30 @@
       </div>
     </header>
 
-    <main class="section-shell">
-      <div class="container">
-        <div class="text-center mb-4">
-          <span class="section-kicker">Menu</span>
-          <h1 class="section-heading">Our curated favorites</h1>
-          <p class="muted-copy mx-auto">Authentic vegetarian comfort dishes prepared with tradition, balance and a warm, home-made touch.</p>
+    <main>
+      <!-- One studio scene per dish, built by js/menu-film.js from today's menu. -->
+      <section class="mf-stage" id="menuStage" aria-label="Today's dishes" aria-roledescription="carousel">
+        <div class="mf-slides">
+          <div class="mf-slide mf-loading is-on"><img class="mf-room" src="/assets/images/scenes/hall-back.webp" alt="" /><p class="mf-word">Menu</p></div>
         </div>
+        <div class="mf-light" aria-hidden="true"></div>
+        <canvas class="mf-steam" aria-hidden="true"></canvas>
+        <div class="mf-panel" hidden>
+          <div class="mf-info" aria-live="polite"></div>
+          <div class="mf-buy"></div>
+          <div class="mf-picker">
+            <button type="button" class="mf-arrow" data-go="-1" aria-label="Previous dish"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M24 14H4M12 6l-8 8 8 8" /></svg></button>
+            <div class="mf-dishes"></div>
+            <button type="button" class="mf-arrow" data-go="1" aria-label="Next dish"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h20M16 6l8 8-8 8" /></svg></button>
+          </div>
+        </div>
+      </section>
 
+      <section class="mf-all" id="allDishes">
+        <h1 class="section-heading">Our curated favorites</h1>
+        <p class="muted-copy">Authentic vegetarian comfort dishes prepared with tradition, balance and a warm, home-made touch.</p>
         <div id="menuGrid" class="food-grid"></div>
-      </div>
+      </section>
     </main>
 
     <footer class="site-footer">
@@ -70,6 +86,7 @@
     <script src="/js/public-navigation.js"></script>
     <script src="/js/cart.js"></script>
     <script src="/js/menu.js"></script>
+    <script src="/js/menu-film.js"></script>
     <script src="/js/customer-theme.js"></script>
     <script src="/js/site.js"></script>
   </body>

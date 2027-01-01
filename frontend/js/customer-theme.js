@@ -245,6 +245,7 @@
 
   function init() {
     if (!document.body.classList.contains('cx')) return;
+    if (document.body.classList.contains('menu-film')) { setupHeader(); return; } // has its own stage
     const stage = buildStage();
     const show = createPhotoSwitcher(stage);
     show(DEFAULT_PHOTO);
