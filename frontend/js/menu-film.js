@@ -272,11 +272,13 @@
 
   // ---------- changing dish ----------
   function show(next, direction) {
-    if (!dishes.length || next === now) return;
+    if (!dishes.length) return;
+    const ahead = next > now ? 1 : -1;
     next = (next + dishes.length) % dishes.length;
+    if (next === now) { waiting = null; return; }
     if (moving) { waiting = [next, direction]; return; } // the last pick is played next
     const from = dishes[now]; const to = dishes[next];
-    const way = direction || (next > now ? 1 : -1);
+    const way = direction || ahead;
     build(to);
     now = next;
     Array.from(list.querySelectorAll('.mf-pick')).forEach((tab, i) => { if (i === next) tab.setAttribute('aria-current', 'true'); else tab.removeAttribute('aria-current'); });
