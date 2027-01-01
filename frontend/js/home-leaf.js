@@ -1,175 +1,294 @@
-// Front page scene: scrolling serves a South Indian meal on a banana leaf.
-// One eased scroll value drives everything, so scrolling back up reverses it.
+// Front page film: scrolling moves the camera from dish to dish and ends on a full
+// banana leaf. One eased scroll value drives everything, so scrolling back reverses it.
 (function () {
   const story = document.getElementById('leafStory');
   if (!story) return;
+  const stage = story.querySelector('.lh-stage');
+  const scenes = Array.from(story.querySelectorAll('.lh-scene'));
   const world = story.querySelector('.lh-world');
-  const captions = Array.from(story.querySelectorAll('[data-step]'));
+  const floor = story.querySelector('.lh-floor');
   const foods = Array.from(story.querySelectorAll('[data-food]'));
+  const bits = Array.from(story.querySelectorAll('.lh-bits img'));
+  const steam = story.querySelector('.lh-steam');
+  const ending = story.querySelector('.lh-end');
+  const LAST = scenes.length - 1;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const phoneQuery = window.matchMedia('(max-width: 820px)');
-  const STEPS = 6; // 0 hero, 1-5 dishes, 6 full leaf
 
-  // Resting places on the leaf: centre x, centre y, width (leaf pixels), step it lands on, delay, turn.
+  /* Per scene, in fractions of the photo:
+     x, w   centre and width of the dish, used to frame it on phones
+     foot   lowest point of the dish
+     line   where the bottom of the big name stands (tall: on phones)
+     steam  where steam rises from, and how much
+     from / to   camera before and after the scene: move x, move y (% of screen), zoom, roll (degrees) */
+  const SHOTS = {
+    feast: { x: 0.47, w: 0.8, foot: 0.89, line: 0.47, tall: 0.33, steam: [0.24, 0.5, 0.8], from: [0, 0, 1.1, 0], to: [0, 4, 1.16, 0] },
+    idli: { x: 0.5, w: 0.66, foot: 0.93, line: 0.7, tall: 0.63, steam: [0.45, 0.55, 1], from: [0, -5, 1.2, 0], to: [0, 3, 1.12, 0] },
+    sambar: { x: 0.47, w: 0.5, foot: 0.96, line: 0.56, tall: 0.4, steam: [0.47, 0.4, 1], from: [0, 9, 1.24, 3], to: [0, -4, 1.08, -1.5] },
+    dosa: { x: 0.45, w: 0.72, foot: 0.88, line: 0.56, tall: 0.57, steam: [0.45, 0.5, 0.8], from: [9, 0, 1.2, 0], to: [-7, 0, 1.18, 0] },
+    pongal: { x: 0.485, w: 0.44, foot: 0.93, line: 0.68, tall: 0.55, steam: [0.48, 0.48, 1], from: [0, 2, 1.34, 0], to: [0, 0, 1.06, 0] },
+    vada: { x: 0.455, w: 0.72, foot: 1, line: 0.78, tall: 0.16, row: true, steam: [0.47, 0.8, 0], from: [-3, 7, 1.22, -7], to: [2, -5, 1.14, 4] },
+    coffee: { x: 0.495, w: 0.36, foot: 0.91, line: 0.72, tall: 0.62, steam: [0.5, 0.5, 1.2], from: [0, -10, 1.16, 0], to: [0, 3, 1.22, 0] },
+  };
+
+  // Resting places on the last leaf: centre x, centre y, width (leaf pixels), landing order.
   const WIDE = {
-    leaf: [1419, 718],
-    idli: [515, 512, 285, 1, 0, 0],
-    sambar: [785, 150, 190, 2, 0, 0],
-    coconut: [594, 118, 152, 2, 0.12, 0],
-    tomato: [968, 138, 150, 2, 0.24, 0],
-    dosa: [925, 478, 540, 3, 0, 0],
-    pongal: [455, 212, 300, 4, 0, 0],
-    vada: [1292, 500, 205, 4, 0.2, 0],
-    coffee: [1210, 190, 220, 5, 0, 0],
+    idli: [515, 512, 285, 0], sambar: [785, 150, 190, 1], coconut: [594, 118, 152, 2], tomato: [968, 138, 150, 3],
+    dosa: [925, 478, 540, 4], pongal: [455, 212, 300, 5], vada: [1292, 500, 205, 6], coffee: [1210, 190, 220, 7],
   };
   const TALL = {
-    leaf: [718, 1419],
-    idli: [205, 685, 285, 1, 0, 0],
-    sambar: [545, 470, 190, 2, 0, 0],
-    coconut: [372, 262, 152, 2, 0.12, 0],
-    tomato: [520, 650, 150, 2, 0.24, 0],
-    dosa: [372, 965, 540, 3, 0, 0],
-    pongal: [238, 358, 300, 4, 0, 0],
-    vada: [180, 1265, 205, 4, 0.2, 0],
-    coffee: [520, 1262, 220, 5, 0, 0],
+    idli: [205, 685, 285, 0], sambar: [545, 470, 190, 1], coconut: [372, 262, 152, 2], tomato: [520, 650, 150, 3],
+    dosa: [372, 965, 540, 4], pongal: [238, 358, 300, 5], vada: [180, 1265, 205, 6], coffee: [520, 1262, 220, 7],
   };
-  // Where each dish hovers before it lands: screen x, screen y (fractions), size against its resting size, turn.
-  const WIDE_FLOAT = {
-    idli: [0.56, 1.02, 1.45, -12], sambar: [0.985, 0.62, 1.5, 10], coconut: [0.7, -0.3, 1.5, 0], tomato: [1.15, 0.9, 1.5, 0],
-    dosa: [0.84, 0.3, 1.25, -9], pongal: [1.25, 0.1, 1.5, 12], vada: [0.87, 0.93, 1.5, 16], coffee: [1.2, 0.3, 1.6, 0],
-  };
-  const TALL_FLOAT = {
-    idli: [0.1, 0.94, 1.2, -12], sambar: [1.25, 0.5, 1.5, 10], coconut: [-0.3, 0.3, 1.5, 0], tomato: [1.3, 0.8, 1.5, 0],
-    dosa: [0.76, 0.76, 1.05, -9], pongal: [-0.6, 0.6, 1.5, 12], vada: [0.86, 0.985, 1.25, 16], coffee: [1.4, 0.7, 1.6, 0],
-  };
-  // Camera per step: leaf point to centre (x only matters on phones), zoom against the fitted leaf.
-  const WIDE_CAM = [[0, 359, 1], [0, 455, 1.25], [0, 300, 1.01], [0, 400, 0.86], [0, 345, 0.76], [0, 340, 0.76], [709, 359, 0.8]];
-  const TALL_CAM = [[359, 0, 1], [290, 660, 1.15], [420, 455, 1.05], [359, 900, 1.05], [330, 760, 0.66], [420, 1150, 1.1], [359, 709, 0.52]];
+  // Loose leaves, petals and spices: start x, start y (fractions), nearness, spin, turn.
+  const BITS = [
+    [0.06, 0.3, 1.5, 14, 20], [0.93, 0.72, 1.1, -9, 0], [0.16, 0.8, 0.8, 22, -40], [0.8, 0.2, 0.7, -26, 60],
+    [0.97, 0.38, 1.7, 12, 15], [0.27, 0.15, 0.6, 18, -30], [0.7, 0.9, 0.8, -20, 80], [0.04, 0.62, 0.6, 25, 10],
+    [0.36, 0.5, 0.45, 30, 120], [0.62, 0.35, 0.5, -18, 200], [0.88, 0.05, 0.9, 20, -70], [0.12, 0.05, 0.8, -15, 130],
+  ];
 
   const clamp = (v) => Math.min(1, Math.max(0, v));
   const smooth = (v) => { const t = clamp(v); return t * t * (3 - 2 * t); };
   const settle = (v) => 1 - Math.pow(1 - clamp(v), 3);
   const mix = (a, b, t) => a + (b - a) * t;
 
-  function place(el, x, y, scale, turn, width) {
-    const img = el.firstElementChild;
-    const height = width * (img.getAttribute('height') / img.getAttribute('width'));
-    el.style.width = `${width}px`;
-    el.style.transform = `translate(${x - width / 2}px, ${y - height / 2}px) rotate(${turn}deg) scale(${scale})`;
-  }
+  let W = 0; let H = 0; let top = 0; let range = 1; let phone = false; let bar = 80; let wordsTop = 0.82;
 
-  function layStill() {
-    const rest = phoneQuery.matches ? TALL : WIDE;
-    foods.forEach((el) => { const r = rest[el.dataset.food]; place(el, r[0], r[1], 1, r[5], r[2]); });
-  }
-  if (still) {
-    layStill();
-    phoneQuery.addEventListener('change', layStill);
-    return;
-  }
+  // ---------- framing ----------
+  function frame(scene) {
+    wordsTop = phone ? Math.min(wordsTop, 1 - (scene.querySelector('.lh-cap').offsetHeight - 50) / H) : 0.82;
+    const shot = SHOTS[scene.dataset.scene];
+    const cam = scene.querySelector('.lh-cam');
+    const word = scene.querySelector('.lh-word');
+    const caption = scene.querySelector('.lh-cap').offsetHeight;
+    let iw; let ix; let iy;
+    if (phone) {
+      iw = Math.min(Math.max((W * 0.94) / shot.w, H * 0.62), H * 1.25);
+      const ih = iw / 1.5;
+      ix = Math.min(0, Math.max(W - iw, W / 2 - shot.x * iw));
+      iy = Math.min(H - caption + 74 - shot.foot * ih, H - ih * 0.9);
+    } else {
+      iw = Math.max(Math.min(W, H * 1.66), H * 1.5);
+      const ih = iw / 1.5;
+      ix = (W - iw) / 2;
+      iy = Math.min(0, Math.max(H - ih, H - 96 - shot.foot * ih));
+    }
+    const ih = iw / 1.5;
+    cam.style.cssText = `width:${iw}px;height:${ih}px;left:${ix}px;top:${iy}px`;
+    shot.box = [ix, iy, iw, ih];
 
-  story.classList.add('is-live');
-  let W = 0; let H = 0; let range = 1; let top = 0; let phone = false;
-  let eased = null; let previous = 0; let frame = 0; let arrival = 0; let clear = 0; let endClear = 0;
+    // The name fills the width of the screen, and the room above the dish.
+    const title = word.classList.contains('lh-word-title');
+    word.style.fontSize = '100px';
+    const wide = word.offsetWidth;
+    const line = phone ? shot.tall : shot.line;
+    // The camera is zoomed in around a point 70% down the photo, which lifts the name.
+    const zoom = still ? 1 : (shot.from[2] + shot.to[2]) / 2;
+    const lift = still ? 0 : ((shot.from[1] + shot.to[1]) / 200) * H;
+    const pivot = iy + 0.7 * ih;
+    const ceiling = pivot - (pivot + lift - bar - 16) / zoom;
+    const room = iy + line * ih - ceiling;
+    // Letter height of the whole block, in parts of the font size.
+    const block = title ? (phone ? 3.3 : 1.72) : phone && !shot.row ? 1.52 : 0.72;
+    const widest = (W * (phone || title ? 0.9 : 0.94) * 100) / wide;
+    // On a small phone the name stays readable and slips further behind the dish.
+    const size = Math.min(widest, Math.max(room / block, phone ? W * (title ? 0.135 : shot.row ? 0.36 : 0.3) : 0));
+    word.style.fontSize = `${size}px`;
+    word.style.left = `${W / 2 - ix}px`;
+    word.style.top = `${line * ih - word.offsetHeight + size * 0.04 + Math.max(0, size * block - room)}px`;
+  }
 
   function measure() {
     phone = phoneQuery.matches;
     const header = document.querySelector('.public-header');
-    if (header) story.style.setProperty('--lh-top', `${header.offsetHeight + 14}px`);
-    const stage = story.firstElementChild;
+    bar = header ? header.offsetHeight : 80;
     W = stage.clientWidth;
-    H = stage.clientHeight;
+    H = still ? Math.min(window.innerHeight, 900) : stage.clientHeight;
     top = story.getBoundingClientRect().top + window.scrollY;
-    // Where the words end, so the leaf can start after them.
-    const hero = captions[0];
-    clear = phone ? hero.offsetTop + hero.offsetHeight + 8 : hero.offsetLeft + hero.offsetWidth + 6;
-    endClear = captions[captions.length - 1].offsetTop + captions[captions.length - 1].offsetHeight;
     range = Math.max(1, story.offsetHeight - H);
+    wordsTop = 0.82;
+    scenes.forEach((scene, n) => {
+      if (still) scene.style.height = `${H}px`;
+      if (n < LAST) frame(scene);
+    });
+    if (!still) sizeSteam();
   }
 
-  function draw(progress) {
+  // ---------- last scene: the camera is straight above the leaf ----------
+  function serve(t, now) {
     const rest = phone ? TALL : WIDE;
-    const float = phone ? TALL_FLOAT : WIDE_FLOAT;
-    const cams = phone ? TALL_CAM : WIDE_CAM;
-    const p = progress * STEPS;
-    const step = Math.min(STEPS - 1, Math.floor(p));
-    // Hold on each dish, then move on, so the words can be read.
-    const move = smooth((p - step - 0.2) / 0.62);
-    const from = cams[step]; const to = cams[step + 1];
-    const base = phone ? Math.min((W * 1.06) / 718, H / 1000) : Math.min((W * 0.86) / 1419, (H * 1.02) / 718, (W - clear) / (1419 * 0.76));
-    // On phones the finished leaf fills the space under the last words.
-    const zoomOf = (cam, n) => (phone && n === STEPS ? Math.min((H - endClear - 44) / 1419 / base, 1) : cam[2]);
-    const zoom = base * mix(zoomOf(from, step), zoomOf(to, step + 1), move);
-    const ending = step === STEPS - 1 ? move : 0;
-    const slide = (1 - settle(arrival)) * (phone ? H * 0.5 : W * 0.5);
-    let camX; let camY;
-    if (phone) {
-      const look = (cam, n) => (n === 0 ? clear : (n === STEPS ? (H + endClear) / 2 : H * 0.68) - cam[1] * zoom);
-      camX = W * 0.5 - mix(from[0], to[0], move) * zoom;
-      camY = mix(look(from, step), look(to, step + 1), move) + slide;
-    } else {
-      // The leaf starts where the words end, until the last step centres it.
-      camX = mix(clear, W * 0.5 - 709 * zoom, ending) + slide;
-      camY = H * mix(0.54, 0.47, ending) - mix(from[1], to[1], move) * zoom;
-    }
-    world.style.transform = `translate(${camX}px, ${camY}px) scale(${zoom})`;
-
+    const long = phone ? [718, 1419] : [1419, 718];
+    const space = H - bar - ending.offsetHeight + 50;
+    const fit = Math.min((W * 0.94) / long[0], (space - 30) / long[1]);
+    const zoom = fit * mix(1.5, 1, settle(t / 0.9));
+    const turn = mix(-9, 0, settle(t / 0.9));
+    world.style.transform = `translate(${W / 2}px, ${bar + space / 2}px) rotate(${turn}deg) scale(${zoom}) translate(${-long[0] / 2}px, ${-long[1] / 2}px)`;
+    floor.style.transform = `rotate(${turn * 0.6}deg) scale(${mix(1.45, 1.15, settle(t / 0.9))})`;
     foods.forEach((el) => {
-      const name = el.dataset.food;
-      const r = rest[name]; const f = float[name];
-      const landed = settle(smooth((p - (r[3] - 1) - 0.14 - r[4]) / 0.58));
-      // Hover positions are on the screen; turn them into leaf coordinates.
-      // Once scrolling starts they lift out of the picture until it is their turn.
-      const away = smooth((p - 0.1) / 0.8) * 1.6;
-      const fx = ((f[0] + (f[0] - 0.66) * away) * W - camX) / zoom;
-      const fy = ((f[1] + (f[1] - 0.55) * away) * H - camY) / zoom;
-      const hoverScale = f[2] * (base / zoom);
-      place(el, mix(fx, r[0], landed), mix(fy, r[1], landed), mix(hoverScale, 1, landed), mix(f[3], r[5], landed), r[2]);
-      el.style.zIndex = landed >= 1 ? '1' : '2';
+      const r = rest[el.dataset.food];
+      const landed = settle((t - 0.08 - r[3] * 0.07) / 0.34);
+      const img = el.firstElementChild;
+      const height = r[2] * (img.getAttribute('height') / img.getAttribute('width'));
+      const out = 1 - landed;
+      const x = r[0] + (r[0] - long[0] / 2) * out * 1.1;
+      const y = r[1] + (r[1] - long[1] / 2) * out * 1.6;
+      el.style.width = `${r[2]}px`;
+      el.style.opacity = clamp(landed * 5);
+      el.style.transform = `translate(${x - r[2] / 2}px, ${y - height / 2}px) rotate(${out * (r[3] % 2 ? 50 : -50)}deg) scale(${1 + out * 1.6})`;
+    });
+    return now;
+  }
+
+  if (still) {
+    const lay = () => { measure(); serve(1, 0); };
+    lay();
+    phoneQuery.addEventListener('change', lay);
+    window.addEventListener('resize', lay);
+    if (document.fonts) document.fonts.ready.then(lay);
+    return;
+  }
+
+  // ---------- steam ----------
+  const puffs = Array.from({ length: 16 }, (_, i) => ({ life: i / 16, side: Math.random() - 0.5, size: 0.7 + Math.random() * 0.8, seed: Math.random() * 9 }));
+  const pen = steam.getContext('2d');
+  const puffPicture = document.createElement('canvas');
+  (function paintPuff() {
+    puffPicture.width = 128; puffPicture.height = 128;
+    const c = puffPicture.getContext('2d');
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,246,230,0.5)'); g.addColorStop(0.5, 'rgba(255,246,230,0.17)'); g.addColorStop(1, 'rgba(255,246,230,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  })();
+  function sizeSteam() { steam.width = Math.round(W / 3); steam.height = Math.round(H / 3); }
+  function drawSteam(shot, strength, dt, now) {
+    pen.clearRect(0, 0, steam.width, steam.height);
+    if (!shot || !shot.steam[2] || strength < 0.02) return;
+    const [ix, iy, iw, ih] = shot.box;
+    const unit = Math.min(iw, W * 1.6) / 3;
+    puffs.forEach((q) => {
+      q.life += dt / 5200;
+      if (q.life > 1) { q.life -= 1; q.side = Math.random() - 0.5; }
+      const sway = Math.sin(now / 1300 + q.seed + q.life * 5) * 0.022 * (0.4 + q.life);
+      const x = (ix + shot.steam[0] * iw) / 3 + (q.side * 0.16 + sway) * unit;
+      const y = (iy + shot.steam[1] * ih) / 3 - q.life * 0.3 * unit;
+      const wide = unit * (0.05 + q.life * 0.13) * q.size;
+      pen.globalAlpha = Math.sin(Math.PI * q.life) * 0.5 * strength * shot.steam[2];
+      pen.drawImage(puffPicture, x - wide / 2, y - wide, wide, wide * 2);
+    });
+  }
+
+  // ---------- the film ----------
+  story.classList.add('is-live');
+  let eased = null; let previous = 0; let ticking = 0; let arrival = 0; let onScreen = true;
+  let aimX = 0; let aimY = 0; let lookX = 0; let lookY = 0;
+
+  bits.forEach((el, i) => {
+    const near = BITS[i][2];
+    el.style.width = `${el.getAttribute('src').includes('leaf') ? 62 : 54}px`;
+    el.style.filter = near > 1.3 ? 'blur(3px)' : near < 0.55 ? 'blur(1px)' : '';
+  });
+
+  function draw(progress, dt, now) {
+    const p = progress * LAST;
+    scenes.forEach((scene, n) => {
+      const t = p - n; // -1 before, 0 on screen, 1 after
+      const shown = n === 0 ? 1 : smooth((t + 0.58) / 0.16);
+      const covered = n < LAST && t > 0.64;
+      const visible = shown > 0.004 && !covered;
+      scene.style.visibility = visible ? 'visible' : 'hidden';
+      if (!visible) return;
+      scene.style.opacity = shown.toFixed(3);
+      scene.style.zIndex = n + 1;
+      if (n === LAST) { serve(clamp((t + 0.62) / 0.62), now); ending.style.opacity = smooth((t + 0.3) / 0.25); return; }
+
+      const shot = SHOTS[scene.dataset.scene];
+      const along = clamp((t + 0.64) / 1.28);
+      const intro = n === 0 ? 1 - settle(arrival) : 0;
+      // A slow move while the dish is on screen, and a push through it at the cut.
+      const push = smooth((t - 0.3) / 0.36) * 0.28;
+      const zoom = mix(shot.from[2], shot.to[2], along) + push + intro * 0.16;
+      const x = (mix(shot.from[0], shot.to[0], along) * W) / 100;
+      const y = (mix(shot.from[1], shot.to[1], along) * H) / 100;
+      const roll = mix(shot.from[3], shot.to[3], along);
+      const cam = scene.querySelector('.lh-cam');
+      const [back, word, dish] = cam.children;
+      cam.style.transform = `translate(${x}px, ${y}px) rotate(${roll}deg) scale(${zoom})`;
+      back.style.transform = `translate(${lookX * 5}px, ${lookY * 4}px)`;
+      word.style.transform = `translate(${lookX * 11 - x * 0.35}px, ${lookY * 8}px) rotate(${-roll}deg) scale(${1 / mix(1, zoom, 0.9)})`;
+      dish.style.transform = `translate(${-lookX * 9}px, ${-lookY * 6}px) scale(${1.01 + along * 0.035 + push * 0.5})`;
+      // The name rises from behind the dish.
+      Array.from(word.children).forEach((part, i) => {
+        const up = n === 0 ? settle(arrival * 1.3 - i * 0.2) : settle((t + 0.5 - i * 0.06) / 0.34);
+        part.style.transform = `translateY(${(1 - up) * 60}%)`;
+        part.style.opacity = clamp(up * 2);
+      });
+      const caption = scene.querySelector('.lh-cap');
+      const read = Math.min(n === 0 ? 1 : smooth((t + 0.34) / 0.2), 1 - smooth((t - 0.3) / 0.16));
+      caption.style.opacity = read.toFixed(3);
+      caption.style.visibility = read < 0.01 ? 'hidden' : '';
     });
 
-    captions.forEach((el) => {
-      const n = Number(el.dataset.step);
-      const fadeIn = n === 0 ? 1 : smooth((p - n + 0.42) / 0.26);
-      const fadeOut = n === STEPS ? 1 : 1 - smooth((p - n - 0.26) / 0.24);
-      const show = Math.min(fadeIn, fadeOut);
-      el.style.opacity = show.toFixed(3);
-      el.style.visibility = show < 0.01 ? 'hidden' : 'visible';
-      el.style.transform = `translateY(${((1 - fadeIn) * 36 - (1 - fadeOut) * 36).toFixed(1)}px)`;
+    const now0 = Math.min(LAST - 1, Math.round(p));
+    drawSteam(SHOTS[scenes[now0].dataset.scene], 1 - smooth((Math.abs(p - now0) - 0.22) / 0.2), dt, now);
+
+    const size = phone ? 0.62 : 1;
+    bits.forEach((el, i) => {
+      const [sx, sy, near, spin, turn] = BITS[i];
+      const drift = now / 1000;
+      const travel = sy - p * 0.52 * near - drift * 0.008 * near;
+      const yy = (((travel % 1.4) + 1.4) % 1.4) - 0.2;
+      const xx = sx + Math.sin(drift * 0.35 + i * 1.7) * 0.012 * near;
+      const angle = turn + p * spin * 7 + Math.sin(drift * 0.5 + i) * spin;
+      el.style.transform = `translate(${xx * W - 30 - lookX * 26 * near}px, ${yy * H - lookY * 18 * near}px) rotate(${angle}deg) rotateY(${Math.sin(drift * 0.6 + p * 1.6 + i) * 48}deg) scale(${near * size})`;
+      el.style.opacity = clamp((wordsTop - 0.06 - yy) / 0.08); // never over the words at the bottom
     });
   }
 
   function tick(now) {
-    frame = 0;
+    ticking = 0;
     const dt = Math.min(64, now - (previous || now - 16));
     previous = now;
     const goal = clamp((window.scrollY - top) / range);
     if (eased === null) eased = goal;
-    eased += (goal - eased) * (1 - Math.exp(-dt / 110));
-    if (Math.abs(goal - eased) < 0.00005) eased = goal;
-    arrival = Math.min(1, arrival + dt / 1100);
-    draw(eased);
-    if (eased !== goal || arrival < 1) request();
-    else previous = 0;
+    eased += (goal - eased) * (1 - Math.exp(-dt / 130));
+    lookX += (aimX - lookX) * (1 - Math.exp(-dt / 260));
+    lookY += (aimY - lookY) * (1 - Math.exp(-dt / 260));
+    arrival = Math.min(1, arrival + dt / 1500);
+    draw(eased, dt, now);
+    request();
   }
-  function request() { if (!frame) frame = window.requestAnimationFrame(tick); }
+  // Runs only while the film is on screen and the tab is open.
+  function request() {
+    if (!ticking && onScreen && !document.hidden) ticking = window.requestAnimationFrame(tick);
+  }
+  new IntersectionObserver((entries) => {
+    onScreen = entries[0].isIntersecting;
+    if (!onScreen) previous = 0;
+    request();
+  }).observe(stage);
+  document.addEventListener('visibilitychange', () => { previous = 0; request(); });
+  window.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    aimX = event.clientX / window.innerWidth - 0.5;
+    aimY = event.clientY / window.innerHeight - 0.5;
+  }, { passive: true });
+
+  // Load the next photos before they are needed.
+  const warm = () => story.querySelectorAll('img[loading="lazy"]').forEach((img) => { img.loading = 'eager'; });
+  if (document.readyState === 'complete') warm(); else window.addEventListener('load', warm);
 
   // Keyboard users: a focused button must be on screen.
-  captions.forEach((el) => el.addEventListener('focusin', () => {
-    const wanted = Number(el.dataset.step) / STEPS;
-    if (Math.abs(clamp((window.scrollY - top) / range) - wanted) > 0.05) window.scrollTo(0, top + wanted * range);
+  scenes.forEach((scene, n) => scene.addEventListener('focusin', () => {
+    if (Math.abs(clamp((window.scrollY - top) / range) * LAST - n) > 0.3) window.scrollTo(0, top + (n / LAST) * range);
   }));
 
   measure();
   if (window.scrollY > 10) arrival = 1;
-  draw(clamp((window.scrollY - top) / range));
   request();
-  window.addEventListener('scroll', request, { passive: true });
-  window.addEventListener('resize', () => { measure(); request(); });
-  // The menu folds after this script runs and fonts arrive late: both move the words.
-  const remeasure = () => { measure(); request(); };
+  window.addEventListener('resize', measure);
+  if (document.fonts) document.fonts.ready.then(measure);
   if ('ResizeObserver' in window) {
-    const watcher = new ResizeObserver(remeasure);
-    [document.querySelector('.public-header'), captions[0], captions[STEPS]].forEach((el) => { if (el) watcher.observe(el); });
+    const watcher = new ResizeObserver(measure);
+    [document.querySelector('.public-header'), scenes[0].querySelector('.lh-cap')].forEach((el) => { if (el) watcher.observe(el); });
   }
 })();

@@ -9,8 +9,8 @@
     <link rel="stylesheet" href="/css/customer.css" />
     <link rel="stylesheet" href="/css/order-flow.css" />
     <link rel="stylesheet" href="/css/home-leaf.css" />
-    <link rel="preload" as="image" type="image/webp" href="/assets/images/leaf/leaf.webp" media="(min-width: 821px)" />
-    <link rel="preload" as="image" type="image/webp" href="/assets/images/leaf/leaf-tall.webp" media="(max-width: 820px)" />
+    <link rel="preload" as="image" type="image/webp" href="/assets/images/scenes/feast-back.webp" />
+    <link rel="preload" as="image" type="image/webp" href="/assets/images/scenes/feast-dish.webp" />
     <meta name="description" content="Homemade South Indian vegetarian food from Ayyapanthangal, Chennai. Idli, dosa, pongal, vada and filter coffee, cooked fresh." />
     <meta name="theme-color" content="#04301a" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -40,65 +40,115 @@
     </header>
 
     <main>
-      <section class="lh-story" id="leafStory" aria-label="A meal served on a banana leaf">
+      <section class="lh-story" id="leafStory" aria-label="A South Indian meal, dish by dish">
         <div class="lh-stage">
-          <div class="lh-world" aria-hidden="true">
-            <picture class="lh-leaf">
-              <source media="(max-width: 820px)" srcset="/assets/images/leaf/leaf-tall.webp" width="718" height="1419" />
-              <img src="/assets/images/leaf/leaf.webp" width="1419" height="718" alt="" draggable="false" />
-            </picture>
-              <div class="lh-food lh-food-idli" data-food="idli"><img src="/assets/images/leaf/idli.webp" width="526" height="529" alt="" draggable="false" /></div>
-              <div class="lh-food lh-food-sambar" data-food="sambar"><img src="/assets/images/leaf/sambar.webp" width="270" height="270" alt="" draggable="false" /></div>
-              <div class="lh-food lh-food-coconut" data-food="coconut"><img src="/assets/images/leaf/coconut.webp" width="244" height="239" alt="" draggable="false" /></div>
-              <div class="lh-food lh-food-tomato" data-food="tomato"><img src="/assets/images/leaf/tomato.webp" width="233" height="233" alt="" draggable="false" /></div>
-              <div class="lh-food lh-food-dosa" data-food="dosa"><img src="/assets/images/leaf/dosa.webp" width="788" height="612" alt="" draggable="false" /></div>
-              <div class="lh-food lh-food-pongal" data-food="pongal"><img src="/assets/images/leaf/pongal.webp" width="672" height="645" alt="" draggable="false" /></div>
-              <div class="lh-food lh-food-vada" data-food="vada"><img src="/assets/images/leaf/vada.webp" width="408" height="420" alt="" draggable="false" /></div>
-              <div class="lh-food lh-food-coffee" data-food="coffee"><img src="/assets/images/leaf/coffee.webp" width="457" height="443" alt="" draggable="false" /></div>
-          </div>
-
-          <div class="lh-hero" data-step="0">
-            <p class="lh-ask">Saapittacha? Have you eaten?</p>
-            <h1>Taste of home in every bite.</h1>
-            <p class="lh-lede">Homemade South Indian vegetarian food from our kitchen in Ayyapanthangal, Chennai.</p>
-            <div class="lh-actions">
-              <a href="/menu.html" class="lh-btn">View menu</a>
-              <a href="/contact.html" class="lh-link">Plan an event</a>
+          <section class="lh-scene" data-scene="feast" data-step="0">
+            <img class="lh-wall" src="/assets/images/scenes/feast-back.webp" alt="" />
+            <div class="lh-cam">
+              <img class="lh-back" src="/assets/images/scenes/feast-back.webp" width="1536" height="1024" alt="" draggable="false" />
+              <h1 class="lh-word lh-word-title"><span>Taste of </span><span>home </span><span>in every </span><span>bite.</span></h1>
+              <img class="lh-dish-cut" src="/assets/images/scenes/feast-dish.webp" width="1492" height="606" alt="" draggable="false" style="left:1.63%;top:29.39%;width:97.14%" />
             </div>
-          </div>
+            <div class="lh-cap lh-cap-hero">
+              <p><strong>Saapittacha? Have you eaten?</strong> Homemade South Indian vegetarian food from our kitchen in Ayyapanthangal, Chennai.</p>
+              <div class="lh-actions">
+                <a href="/menu.html" class="lh-btn">View menu</a>
+                <a href="/contact.html" class="lh-link">Plan an event</a>
+              </div>
+            </div>
+          </section>
+          <section class="lh-scene" data-scene="idli" data-step="1">
+            <img class="lh-wall" src="/assets/images/scenes/idli-back.webp" alt="" loading="lazy" />
+            <div class="lh-cam">
+              <img class="lh-back" src="/assets/images/scenes/idli-back.webp" width="1536" height="1024" alt="" draggable="false" loading="lazy" />
+              <h2 class="lh-word" aria-label="Idli"><span aria-hidden="true">ID</span><span aria-hidden="true">LI</span></h2>
+              <img class="lh-dish-cut" src="/assets/images/scenes/idli-dish.webp" width="990" height="403" alt="" draggable="false" loading="lazy" style="left:18.16%;top:53.71%;width:64.45%" />
+            </div>
+            <div class="lh-cap"><span class="lh-tamil" lang="ta">இட்லி</span><p>Soft idli, steamed until it springs back.</p></div>
+          </section>
+          <section class="lh-scene" data-scene="sambar" data-step="2">
+            <img class="lh-wall" src="/assets/images/scenes/sambar-back.webp" alt="" loading="lazy" />
+            <div class="lh-cam">
+              <img class="lh-back" src="/assets/images/scenes/sambar-back.webp" width="1536" height="1024" alt="" draggable="false" loading="lazy" />
+              <h2 class="lh-word" aria-label="Sambar"><span aria-hidden="true">SAM</span><span aria-hidden="true">BAR</span></h2>
+              <img class="lh-dish-cut" src="/assets/images/scenes/sambar-dish.webp" width="989" height="981" alt="" draggable="false" loading="lazy" style="left:23.31%;top:0.00%;width:64.39%" />
+            </div>
+            <div class="lh-cap"><span class="lh-tamil" lang="ta">சாம்பார்</span><p>Vegetable sambar, with white coconut chutney and a red one with some heat.</p></div>
+          </section>
+          <section class="lh-scene" data-scene="dosa" data-step="3">
+            <img class="lh-wall" src="/assets/images/scenes/dosa-back.webp" alt="" loading="lazy" />
+            <div class="lh-cam">
+              <img class="lh-back" src="/assets/images/scenes/dosa-back.webp" width="1536" height="1024" alt="" draggable="false" loading="lazy" />
+              <h2 class="lh-word" aria-label="Dosa"><span aria-hidden="true">DO</span><span aria-hidden="true">SA</span></h2>
+              <img class="lh-dish-cut" src="/assets/images/scenes/dosa-dish.webp" width="1369" height="456" alt="" draggable="false" loading="lazy" style="left:9.90%;top:43.65%;width:89.13%" />
+            </div>
+            <div class="lh-cap"><span class="lh-tamil" lang="ta">தோசை</span><p>Crisp on the outside, with spiced potato rolled in.</p></div>
+          </section>
+          <section class="lh-scene" data-scene="pongal" data-step="4">
+            <img class="lh-wall" src="/assets/images/scenes/pongal-back.webp" alt="" loading="lazy" />
+            <div class="lh-cam">
+              <img class="lh-back" src="/assets/images/scenes/pongal-back.webp" width="1536" height="1024" alt="" draggable="false" loading="lazy" />
+              <h2 class="lh-word" aria-label="Pongal"><span aria-hidden="true">PON</span><span aria-hidden="true">GAL</span></h2>
+              <img class="lh-dish-cut" src="/assets/images/scenes/pongal-dish.webp" width="631" height="506" alt="" draggable="false" loading="lazy" style="left:27.99%;top:43.85%;width:41.08%" />
+            </div>
+            <div class="lh-cap"><span class="lh-tamil" lang="ta">பொங்கல்</span><p>Rice and moong dal with pepper, cashews and ghee.</p></div>
+          </section>
+          <section class="lh-scene" data-scene="vada" data-step="5">
+            <img class="lh-wall" src="/assets/images/scenes/vada-back.webp" alt="" loading="lazy" />
+            <div class="lh-cam">
+              <img class="lh-back" src="/assets/images/scenes/vada-back.webp" width="1536" height="1024" alt="" draggable="false" loading="lazy" />
+              <h2 class="lh-word" aria-label="Vada"><span aria-hidden="true">VA</span><span aria-hidden="true">DA</span></h2>
+              <img class="lh-dish-cut" src="/assets/images/scenes/vada-dish.webp" width="821" height="983" alt="" draggable="false" loading="lazy" style="left:16.99%;top:4.00%;width:53.45%" />
+            </div>
+            <div class="lh-cap"><span class="lh-tamil" lang="ta">வடை</span><p>A crisp ring with a soft middle, made for dipping.</p></div>
+          </section>
+          <section class="lh-scene" data-scene="coffee" data-step="6">
+            <img class="lh-wall" src="/assets/images/scenes/coffee-back.webp" alt="" loading="lazy" />
+            <div class="lh-cam">
+              <img class="lh-back" src="/assets/images/scenes/coffee-back.webp" width="1536" height="1024" alt="" draggable="false" loading="lazy" />
+              <h2 class="lh-word" aria-label="Coffee"><span aria-hidden="true">COF</span><span aria-hidden="true">FEE</span></h2>
+              <img class="lh-dish-cut" src="/assets/images/scenes/coffee-dish.webp" width="498" height="934" alt="" draggable="false" loading="lazy" style="left:33.33%;top:0.00%;width:32.42%" />
+            </div>
+            <div class="lh-cap"><span class="lh-tamil" lang="ta">காபி</span><p>Filter coffee: hot, strong and frothy. The right way to finish.</p></div>
+          </section>
 
-          <ol class="lh-steps">
-            <li class="lh-step" data-step="1">
-              <span class="lh-tamil" lang="ta">இட்லி</span>
-              <h2>Thattu idli</h2>
-              <p>A wide, soft idli, steamed until it springs back.</p>
-            </li>
-            <li class="lh-step" data-step="2">
-              <span class="lh-tamil" lang="ta">சாம்பார், சட்னி</span>
-              <h2>Sambar and chutneys</h2>
-              <p>Vegetable sambar, white coconut chutney, and a red one with some heat.</p>
-            </li>
-            <li class="lh-step" data-step="3">
-              <span class="lh-tamil" lang="ta">மசாலா தோசை</span>
-              <h2>Masala dosa</h2>
-              <p>Crisp on the outside, with spiced potato folded in.</p>
-            </li>
-            <li class="lh-step" data-step="4">
-              <span class="lh-tamil" lang="ta">பொங்கல், வடை</span>
-              <h2>Pongal and vada</h2>
-              <p>Rice and moong dal with pepper and ghee, and a crisp vada beside it.</p>
-            </li>
-            <li class="lh-step" data-step="5">
-              <span class="lh-tamil" lang="ta">காபி</span>
-              <h2>Filter coffee</h2>
-              <p>Hot, strong and frothy. The right way to finish.</p>
-            </li>
-          </ol>
+          <section class="lh-scene lh-final" data-scene="leaf" data-step="7">
+            <img class="lh-floor" src="/assets/images/scenes/floor.webp" width="1536" height="1024" alt="" loading="lazy" />
+            <div class="lh-world" aria-hidden="true">
+              <picture class="lh-leaf">
+                <source media="(max-width: 820px)" srcset="/assets/images/leaf/leaf-tall.webp" width="718" height="1419" />
+                <img src="/assets/images/leaf/leaf.webp" width="1419" height="718" alt="" draggable="false" loading="lazy" />
+              </picture>
+                <div class="lh-food lh-food-idli" data-food="idli"><img src="/assets/images/leaf/idli.webp" width="526" height="529" alt="" draggable="false" loading="lazy" /></div>
+                <div class="lh-food lh-food-sambar" data-food="sambar"><img src="/assets/images/leaf/sambar.webp" width="270" height="270" alt="" draggable="false" loading="lazy" /></div>
+                <div class="lh-food lh-food-coconut" data-food="coconut"><img src="/assets/images/leaf/coconut.webp" width="244" height="239" alt="" draggable="false" loading="lazy" /></div>
+                <div class="lh-food lh-food-tomato" data-food="tomato"><img src="/assets/images/leaf/tomato.webp" width="233" height="233" alt="" draggable="false" loading="lazy" /></div>
+                <div class="lh-food lh-food-dosa" data-food="dosa"><img src="/assets/images/leaf/dosa.webp" width="788" height="612" alt="" draggable="false" loading="lazy" /></div>
+                <div class="lh-food lh-food-pongal" data-food="pongal"><img src="/assets/images/leaf/pongal.webp" width="672" height="645" alt="" draggable="false" loading="lazy" /></div>
+                <div class="lh-food lh-food-vada" data-food="vada"><img src="/assets/images/leaf/vada.webp" width="408" height="420" alt="" draggable="false" loading="lazy" /></div>
+                <div class="lh-food lh-food-coffee" data-food="coffee"><img src="/assets/images/leaf/coffee.webp" width="457" height="443" alt="" draggable="false" loading="lazy" /></div>
+            </div>
+            <div class="lh-end">
+              <h2>Your leaf is full.</h2>
+              <p>Pick your dishes and we will cook them for you.</p>
+              <a href="/menu.html" class="lh-btn">Order from the menu</a>
+            </div>
+          </section>
 
-          <div class="lh-end" data-step="6">
-            <h2>Your leaf is full.</h2>
-            <p>Pick your dishes and we will cook them for you.</p>
-            <a href="/menu.html" class="lh-btn">Order from the menu</a>
+          <canvas class="lh-steam" aria-hidden="true"></canvas>
+          <div class="lh-bits" aria-hidden="true">
+            <img src="/assets/images/scenes/leaf1.webp" alt="" />
+            <img src="/assets/images/scenes/flower.webp" alt="" />
+            <img src="/assets/images/scenes/leaf2.webp" alt="" />
+            <img src="/assets/images/scenes/petal.webp" alt="" />
+            <img src="/assets/images/scenes/leaf3.webp" alt="" />
+            <img src="/assets/images/scenes/chilli.webp" alt="" />
+            <img src="/assets/images/scenes/leaf4.webp" alt="" />
+            <img src="/assets/images/scenes/cashew.webp" alt="" />
+            <img src="/assets/images/scenes/petal.webp" alt="" />
+            <img src="/assets/images/scenes/leaf1.webp" alt="" />
+            <img src="/assets/images/scenes/petal.webp" alt="" />
+            <img src="/assets/images/scenes/leaf3.webp" alt="" />
           </div>
         </div>
       </section>
